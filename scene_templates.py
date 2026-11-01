@@ -1,7 +1,7 @@
 """Section 1.3: reproducible initial conditions for the seven scene types.
 
 Plans are built before Box2D bodies, so rejected placements leave no partial
-world. Particle masses/indices and trajectory QA are handled in later sections.
+world. Particle conversion follows instantiation; trajectory QA is separate.
 """
 
 from dataclasses import dataclass, field

@@ -4,7 +4,7 @@
 
 Project log following the structure of [assignment.md](assignment.md). As work progresses, record verified reproduction commands, artifact paths, and results needed for the reports in the relevant sections.
 
-Status: sections 1.1–1.4 implemented and verified locally, including all seven templates and particle-indexed attachments. Full trajectory QA, final dataset shards, and model training remain unfinished. Continue to subsequent sections only after the current section is complete and the user requests the next step.
+Status: sections 1.1–1.5 implemented and verified locally, including all seven templates, particle-indexed attachments, and saved-construction replay. Full trajectory QA, final dataset shards, and model training remain unfinished. Continue to subsequent sections only after the current section is complete and the user requests the next step.
 
 ## The idea: rigid bodies as particles
 
@@ -203,9 +203,50 @@ All audited objects satisfy the 256-point limit and 1e-6 moment tolerance, inclu
 
 ### 1.5 Simulation settings
 
-Required settings: `pyb2d3==0.11.1` (Box2D v3.1), recording at 60 Hz. Between recorded frames, run eight `1/480 s` steps with two sub-steps each. Disable sleeping and use contact tuning `(120, 10, 3)`.
+Implementation: [simulation_settings.py](simulation_settings.py) centralizes the fixed protocol and checks `pyb2d3==0.11.1` before creating a world. [physical_system.py](physical_system.py) records centre-of-mass trajectories and saves/replays construction inputs. No dependencies were added.
 
-Environment setup, single-scene validation, and bulk generation commands: pending implementation and verification.
+| Verified protocol | Value |
+|---|---|
+| Binding / engine family | `pyb2d3==0.11.1` / Box2D v3.1 |
+| Gravity | `(0, -10)` m/s² |
+| Recording | 300 frames at 60 Hz; frame 0 is the initial state |
+| Between recorded frames | Eight `1/480 s` Box2D steps, two internal sub-steps each |
+| Contact tuning | `set_contact_tuning(120, 10, 3)` |
+| Sleeping | Disabled for the world, every body, and the shapeless pin anchor |
+| Bodies / joints | One shape per stored body; zero linear/angular damping; free revolute joints use binding defaults |
+| Creation order | Each body followed by its shape in stored order; hinges in stored order; one shapeless static anchor at the origin; pins in stored order |
+| Trajectory | `(D, 300, 3)` float32; centre-of-mass x/y and continuous angle |
+
+Angle recording now accumulates wrapped-angle differences after **each 1/480 s step**, before downsampling to 60 Hz. This preserves full turns when an object rotates more than π between recorded frames.
+
+Replay uses `PhysicalScene.recipe()` and `PhysicalScene.from_recipe()`. Recipes retain the original constructor positions, angles, velocities, shapes, and materials, with protocol/version metadata. The binding's angle readback is not an idempotent constructor input (e.g. input 0.2 becomes approximately 0.20000614 on readback), so exact replay preserves the input angle. Recipes are a full-precision audit format; they are separate from the final float32 shard format in 1.7. Bitwise replay was verified on the current runtime.
+
+Reproduce the tests and seven-template audit (PowerShell, project root):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest -v test_parameters test_scene_templates test_particles test_simulation
+& 'D:\conda-envs\cp4281-as1\python.exe' -B audit_1_5.py --per-type 10 --seed 4281
+```
+
+Replay a saved chain directly from disk and compare with its saved trajectory:
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B audit_1_5.py --replay outputs/section_1_5/chain_recipe.json
+```
+
+Artifacts in `outputs/section_1_5/`: [settings](outputs/section_1_5/settings.json), [summary](outputs/section_1_5/summary.json), [creation order](outputs/section_1_5/creation_order.json), [angle recording check](outputs/section_1_5/angle_unwrapping.png), and one `_recipe.json` / `_trajectory.npz` pair per template. Standalone replay writes `replayed.npz`.
+
+| Report result (seed 4281) | Measured value |
+|---|---:|
+| Tests passed | 31 total, including 8 protocol/replay tests |
+| Saved-construction replay audit | 70 pairs; 10 per template |
+| Bitwise-identical 300-frame trajectories | 70 / 70; maximum pose difference 0 |
+| Box2D calls / internal sub-steps per episode | 2,392 / 4,784 |
+| Final frame time | 299 / 60 = 4.983333 s |
+| Static bodies stationary / sleeping disabled | All audited scenes |
+| Positive-spin stress check after 1 s | Continuous angle +290.7695 rad; frame-only unwrapping would give −86.2216 rad |
+
+The spin-300 rad/s stress fixture tests the recorder and is not a training episode. Tests also check actual step/contact API calls, analytic free-flight timing, joint defaults, frame-0 preservation, creation order, and rejection of mismatched recipe protocols or binding versions. Full episode quality screening remains for 1.6.
 
 ### 1.6 Quality checks
 
