@@ -4,7 +4,7 @@
 
 Project log following the structure of [assignment.md](assignment.md). As work progresses, record verified reproduction commands, artifact paths, and results needed for the reports in the relevant sections.
 
-Status: sections 1.1–1.6 implemented and verified locally, including particle-indexed scenes, exact construction replay, and quality-filtered episode generation. Final dataset shards and model training remain unfinished. Continue to subsequent sections only after the current section is complete and the user requests the next step.
+Status: sections 1.1–1.7 implemented and verified locally. Section 1.7 generated only 1,100 benchmark episodes; formal generation of 100,000 episodes is paused at the user's request. Model training has not started. Continue to subsequent sections only when the user requests the next step.
 
 ## The idea: rigid bodies as particles
 
@@ -20,7 +20,7 @@ Use SI units, upward y, and gravity `(0, -10)`. Poses are centre-of-mass `(x, y,
 
 Target: 100,000 episodes, split into 90,000/5,000/5,000 for train/val/test. Record 300 frames per episode, store 1,000 episodes per `.npz` shard, and save settings in `meta.json`.
 
-Reproduction commands and artifacts: pending implementation. Preserve the global seed and each episode's split, index, and attempt for reproducibility.
+The generator and shard reader/writer are implemented; benchmark commands and results are recorded in 1.7. The formal dataset has not been generated. The global seed and each episode's split, index, and attempt are recorded for reproducibility.
 
 ### 1.1 The physical system
 
@@ -56,7 +56,7 @@ Results: all six checks passed: falling ball, three shapes, hinge, pinned lever 
 | Maximum wall penetration across these checks | 0.0076 mm |
 | Circle / box / triangle masses at density 1.5 kg/m² | 0.188496 / 0.300000 / 0.270000 kg |
 
-Scope: these six checks use fixed, initially non-overlapping placements. Sections 1.2–1.4 add parameter sampling, seven randomized templates, and particle-indexed attachments; section 1.6 filters episodes by quality. The final dataset shard format remains for 1.7. Preview `.npz` files are validation artifacts, not training shards.
+Scope: these six checks use fixed, initially non-overlapping placements. Sections 1.2–1.4 add parameter sampling, seven randomized templates, and particle-indexed attachments; section 1.6 filters episodes by quality. The dataset shard format is implemented in 1.7. Preview `.npz` files are validation artifacts, not training shards.
 
 ### 1.2 Recommended settings
 
@@ -173,7 +173,7 @@ sum(m_i * |p_i|²) = I
 
 Features are `(x/L, y/L, |p|²/L²)`, where `L` is the largest particle distance from the origin. The Hessian is their weighted covariance. Final checks require positive masses and all relative moment errors < 1e-6; centroid error is normalized by `L` because its target is zero.
 
-Integration: `GeneratedScene.particle_data` contains particle sets in dynamic-body order, episode body indices, and `hinge_body`, `hinge_particle`, `hinge_local`, `pin_body`, `pin_particle`, `pin_local`, and `pin_world` arrays. Hinges require boundary indices; pins may use boundary or interior indices. Dataset-facing validation rejects anchors that are not at sampled particles. Final shard serialization remains for 1.7.
+Integration: `GeneratedScene.particle_data` contains particle sets in dynamic-body order, episode body indices, and `hinge_body`, `hinge_particle`, `hinge_local`, `pin_body`, `pin_particle`, `pin_local`, and `pin_world` arrays. Hinges require boundary indices; pins may use boundary or interior indices. Dataset-facing validation rejects anchors that are not at sampled particles. Shard serialization is implemented in 1.7.
 
 Reproduce (PowerShell, project root):
 
@@ -287,9 +287,40 @@ Natural retry example: `articulated`, train index 24, seed 4281 rejected attempt
 
 ### 1.7 Loading the data in PyTorch
 
-TODO: save the provided `Episode`, `read_shard`, `RigidBodyDataset`, and `collate`; verify shard reading/writing and batch shapes.
+Implementation: [rigid_data.py](rigid_data.py) preserves the assignment's `Episode`, `read_shard`, `RigidBodyDataset`, and `collate` code unchanged. [shard_io.py](shard_io.py) writes compressed, pickle-free shards with the prescribed offsets, dtypes, episode-local body indices, and frame-0 poses. Optional constructor arrays preserve exact replay and are ignored by the provided reader. [generate_dataset.py](generate_dataset.py) streams at most 1,000 episodes into each shard, logs attempts and accepted metrics, and records settings in `meta.json`. Existing output directories are protected against overwriting. Generation uses CPU without importing PyTorch.
 
-Data-loading validation commands: pending.
+Reproduce validation and the bounded benchmark using the existing environment (PowerShell, project root; no additional installations):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest -v test_parameters test_scene_templates test_particles test_simulation test_quality_checks test_data
+& 'D:\conda-envs\cp4281-as1\python.exe' -B benchmark_1_7.py
+```
+
+The benchmark always uses 1,000/50/50 train/val/test episodes, seed 4281, and never starts formal generation. It keeps temporary files on D:. Its default output already exists; to rerun, select a fresh directory with `--root outputs/section_1_7/benchmark_rerun --report outputs/section_1_7/report_rerun.json`.
+
+Artifacts: [benchmark report](outputs/section_1_7/benchmark_report.json), [loader measurements](outputs/section_1_7/loader_benchmark.json), and `outputs/section_1_7/benchmark_data/` containing three shards, `meta.json`, `attempts.jsonl`, and `accepted.csv`. These are benchmark data, not the formal 90,000/5,000/5,000 splits. No formal `data/` directory was created.
+
+Validation: all 56 tests passed, including format round trips, preserved particle/attachment indices, exact trajectory replay for all seven templates, both Dataset modes, padding/masks, and bounded-generation guards. With history 4 and horizon 1, 1,000 episodes yield 296,000 windows; batch size 64 produces history `(64, 4, 4, 3)`, target `(64, 4, 1, 3)`, and mask `(64, 4)`. Episode mode with start frame 10 produces targets `(50, 4, 290, 3)` for the 50 validation episodes.
+
+| Benchmark result | Measured value |
+|---|---:|
+| Accepted episodes / total attempts | 1,100 / 1,116 |
+| Placement / quality rejections | 6 / 10 (all quality rejections: hinge gap) |
+| Generation, QA, packing, and writing | 186.13 s (0.1692 s/episode) |
+| Packing / compressed writing | 0.311 / 0.418 s |
+| Benchmark data including logs and metadata | 5,676,903 bytes (5.41 MiB) |
+| Full 1,000-episode training shard | 4,690,729 bytes (4.47 MiB) |
+| Same shard's uncompressed array payload | 10,406,755 bytes (9.92 MiB) |
+| Generator peak process memory | 87.1 MiB |
+| Load 1,000 training episodes | 0.111 s |
+| First shuffled batch / subsequent batch median / p95 | 21.37 / 1.51 / 2.63 ms |
+| Loader process peak, including PyTorch | 448.2 MiB |
+
+Loading used CPU, one PyTorch thread, and `num_workers=0`; files were just written, so the OS cache may be warm. Importing PyTorch and the reader took another 3.79 s. No model training or GPU memory was measured.
+
+Linear estimates for 100,000 episodes on this machine with one generator process: **4.70 hours**, approximately **469 MB of shards + 45 MB of logs/metadata = 514 MB (0.479 GiB)**. D: had 37.03 GB free after the benchmark. These estimates depend on scene mix and machine load. The 90,000 training trajectories alone would occupy about 0.812 GiB when decompressed; rough extrapolation of Dataset and shuffled-sampler memory adds about 2.60 GiB above the PyTorch baseline, before any model. Loading the full training set has not been tested.
+
+Stopped after benchmarking as requested. Formal dataset generation and section 1.8 have not started.
 
 ### 1.8 What to submit
 
