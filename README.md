@@ -4,7 +4,7 @@
 
 Project log following the structure of [assignment.md](assignment.md). As work progresses, record verified reproduction commands, artifact paths, and results needed for the reports in the relevant sections.
 
-Status: requirements reviewed; generator, dataset, and model not yet implemented. Next: simulate one falling ball, record 300 frames, and inspect its height over time.
+Status: section 1.1 implemented and verified locally. Random data generation and model training have not started. Continue to subsequent sections only after the current section is complete and the user requests the next step.
 
 ## The idea: rigid bodies as particles
 
@@ -24,9 +24,39 @@ Reproduction commands and artifacts: pending implementation. Preserve the global
 
 ### 1.1 The physical system
 
-TODO: implement the ground, two walls, and one falling ball; extend to multiple objects, hinges, and pins after validation.
+Environment: reuse `D:\conda-envs\cp4281-as1` (Python 3.11.16, NumPy 1.26.4, Matplotlib 3.11.1, PyTorch 2.7.1+cu126). Only `pyb2d3==0.11.1` was added; the other packages were retained. Section 1.1 runs locally on CPU; GPU execution has not been tested. Bulk generation and training locations remain undecided.
 
-Report: scene construction and placement methods for avoiding overlaps — pending.
+Install the missing dependency in the existing environment (already completed; 1.3 MB wheel). Keep temporary files on D: and disable pip caching. Discuss any additional downloads before installing them.
+
+```powershell
+$env:TMP = Join-Path (Get-Location).Path '.tmp'
+$env:TEMP = $env:TMP
+New-Item -ItemType Directory -Path $env:TMP -Force | Out-Null
+& 'D:\conda-envs\cp4281-as1\python.exe' -m pip install --disable-pip-version-check --no-cache-dir --no-deps --only-binary=:all: pyb2d3==0.11.1
+```
+
+Implementation: [physical_system.py](physical_system.py) creates the 12 × 1 m ground at `(0, -0.5)` and 1 × 8 m walls at `(±4.5, 3.5)`. Bodies have one circle, box, or triangle shape; triangle vertices are recentered and ordered counter-clockwise. Hinges use coincident local anchors with connected-body collisions enabled. Pins use a shapeless static anchor. Bodies are created before hinges, then the pin; hinge cycles and multiple pins are rejected.
+
+Reproduce the six deterministic checks and previews (PowerShell, project root):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B demo_1_1.py --gif
+```
+
+Artifacts: `outputs/section_1_1/` contains per-scene trajectories, `summary.json`, `initial_scenes.png`, `final_scenes.png`, `falling_ball_height.png`, and `preview.gif`. Omit `--gif` to skip animation rendering. Matplotlib caches are stored under `.tmp/` on D:.
+
+Results: all six checks passed: falling ball, three shapes, hinge, pinned lever contacting the ground, wall collisions, and a static ramp. Each records 300 frames at 60 Hz, starting with the initial state. Checks cover finite poses, stationary arena bodies, ground/wall containment, positive mass/inertia, centred shapes, and disabled sleeping.
+
+| Report result | Measured value |
+|---|---:|
+| Resting ball centre height (radius 0.2 m) | 0.1999957 m |
+| Maximum hinge gap | 1.970 mm |
+| Maximum pin drift | 0.385 mm |
+| Maximum ground penetration across these checks | 0.227 mm |
+| Maximum wall penetration across these checks | 0.0076 mm |
+| Circle / box / triangle masses at density 1.5 kg/m² | 0.188496 / 0.300000 / 0.270000 kg |
+
+Scope: these checks use fixed, initially non-overlapping placements. Random placement/rejection, particle-indexed attachments, full episode QA, and the final dataset shard format remain for their respective sections. The preview `.npz` files are validation artifacts, not training shards.
 
 ### 1.2 Recommended settings
 
