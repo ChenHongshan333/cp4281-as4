@@ -12,6 +12,7 @@ from parameters import (Geometry, ObjectParameters, PlacedShape, box_geometry,
                         has_clearance, limit_mass_ratio,
                         sample_object, signed_distance, stack_position)
 from physical_system import PhysicalScene
+from particles import SceneParticles, boundary_positions, canonical_geometry, particleize_scene
 
 SCENE_TYPES = ('drop', 'stack', 'chain', 'articulated', 'pinned', 'ramp', 'collide')
 SPLITS = {'train': 0, 'val': 1, 'test': 2}
@@ -41,10 +42,8 @@ def extents(placed):
 def boundary_points(shape):
     # Polygon corners are always included in the required particle set.
     if shape.kind != 'circle':
-        return shape.vertices
-    count = max(8, int(np.ceil(2 * np.pi * shape.radius / 0.05)))
-    angles = 2 * np.pi * np.arange(count) / count
-    return shape.radius * np.column_stack([np.cos(angles), np.sin(angles)])
+        return canonical_geometry(shape).vertices
+    return boundary_positions(shape)
 
 
 def vertex_normal(shape, index):
@@ -101,6 +100,7 @@ class GeneratedScene:
     split: str
     index: int
     attempt: int
+    particle_data: SceneParticles
 
 
 def _sample_objects(rng, n, stack=False):
@@ -376,7 +376,8 @@ def replay_scene(scene_type, *, seed=4281, split='train', index=0, attempt=0):
         raise ValueError('Invalid template or RNG key.')
     rng = np.random.default_rng(np.random.SeedSequence([seed, SPLITS[split], index, attempt]))
     plan = make_plan(rng, scene_type)
-    return GeneratedScene(instantiate(plan), plan, seed, split, index, attempt)
+    scene = instantiate(plan)
+    return GeneratedScene(scene, plan, seed, split, index, attempt, particleize_scene(scene))
 
 
 def generate_scene(scene_type=None, *, seed=4281, split='train', index=0, max_attempts=100):

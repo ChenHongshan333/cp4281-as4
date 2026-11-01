@@ -4,11 +4,11 @@
 
 Project log following the structure of [assignment.md](assignment.md). As work progresses, record verified reproduction commands, artifact paths, and results needed for the reports in the relevant sections.
 
-Status: sections 1.1–1.3 implemented and verified locally, including all seven scene templates. Particle construction, full trajectory QA, final dataset shards, and model training remain unfinished. Continue to subsequent sections only after the current section is complete and the user requests the next step.
+Status: sections 1.1–1.4 implemented and verified locally, including all seven templates and particle-indexed attachments. Full trajectory QA, final dataset shards, and model training remain unfinished. Continue to subsequent sections only after the current section is complete and the user requests the next step.
 
 ## The idea: rigid bodies as particles
 
-TODO: generate rigid-body particles using the prescribed rules. Decide the model representation through experiments.
+Deterministic rigid-body particles and positive moment-matching masses are implemented in section 1.4. The neural model representation remains a Part 2 decision.
 
 ## Conventions
 
@@ -56,7 +56,7 @@ Results: all six checks passed: falling ball, three shapes, hinge, pinned lever 
 | Maximum wall penetration across these checks | 0.0076 mm |
 | Circle / box / triangle masses at density 1.5 kg/m² | 0.188496 / 0.300000 / 0.270000 kg |
 
-Scope: these six checks use fixed, initially non-overlapping placements. Sections 1.2–1.3 add parameter sampling, placement checks, and seven randomized templates. Particle-indexed attachments, full episode QA, and the final dataset shard format remain for their respective sections. The preview `.npz` files are validation artifacts, not training shards.
+Scope: these six checks use fixed, initially non-overlapping placements. Sections 1.2–1.4 add parameter sampling, seven randomized templates, and particle-indexed attachments. Full episode QA and the final dataset shard format remain for their respective sections. The preview `.npz` files are validation artifacts, not training shards.
 
 ### 1.2 Recommended settings
 
@@ -74,7 +74,7 @@ Implementation: [parameters.py](parameters.py) samples object parameters from a 
 | Restitution | Zero with probability 0.3; otherwise uniform 0–0.6. Static surfaces remain zero. |
 | Object count | Uniform integer 1–4 for this generic audit only; scene-specific counts are defined in 1.3. |
 
-Placement helpers compute shape distances, including rotated polygons and circles. `add_sampled_body` rejects proposals with less than 2 cm clearance before creating a Box2D body. `stack_position` sets a 5 mm vertical gap; touching hinge placements use zero clearance and are checked for penetration ≤ 0.1 mm. Hinges must use boundary points, and pins must lie inside or on the body. Tree structure, one-pin limit, and free revolute joints are enforced. Particle-index membership remains for 1.4; scene-specific position and velocity draws are defined in 1.3.
+Placement helpers compute shape distances, including rotated polygons and circles. `add_sampled_body` rejects proposals with less than 2 cm clearance before creating a Box2D body. `stack_position` sets a 5 mm vertical gap; touching hinge placements use zero clearance and are checked for penetration ≤ 0.1 mm. Hinges must use boundary points, and pins must lie inside or on the body. Tree structure, one-pin limit, and free revolute joints are enforced. Particle-index membership is validated in 1.4; scene-specific position and velocity draws are defined in 1.3.
 
 Reproduce using the existing environment (PowerShell, project root):
 
@@ -120,7 +120,7 @@ Implementation: [scene_templates.py](scene_templates.py) builds initial-state pl
 
 Counts are uniform integers within each template's range before placement rejection. Free orientations are uniform ±π unless the table specifies alignment/tilt. Projectile proposals choose a side uniformly, speed uniformly in the listed range, elevation uniform −0.15–0.25 rad, and centre |x| uniform 2.3–3.1 m (2.5–3.1 m for `collide` projectiles); start height is derived from the ballistic target and accepted only within 0.3–6 m. Head-on objects share a meeting time uniform 0.5–0.9 s and meeting point x uniform ±0.3 m, y uniform 0.6–1.3 m, with placements rejected outside the speed/clearance limits. Accepted distributions are therefore conditional on placement validity.
 
-Hinges align supporting boundary points without overlap, using polygon corners or evenly spaced circle points. Pins use a root boundary point (`chain`) or centroid (`pinned`). Group velocities include `ω × offset`, keeping initial hinge velocities consistent; individual body speeds can exceed the sampled group translation. Particle masses and stored particle indices remain for 1.4.
+Hinges align supporting boundary points without overlap, using polygon corners or evenly spaced circle points. Pins use a root boundary point (`chain`) or centroid (`pinned`). Group velocities include `ω × offset`, keeping initial hinge velocities consistent; individual body speeds can exceed the sampled group translation. Section 1.4 provides particle masses and attachment indices; boundary anchors now use the same serialized geometry convention. This audit was rerun after integration.
 
 Reproducibility: RNG keys are `(seed, split_code, index, attempt)` with train/val/test codes 0/1/2. Reserved attempt `2**32-1` selects the template independently and keeps it fixed during layout retries. `replay_scene(scene_type, seed=..., split=..., index=..., attempt=...)` directly rebuilds a saved attempt. Preview JSON files contain these keys and complete initial parameters.
 
@@ -155,9 +155,51 @@ Per-template object/shape/attachment percentages and per-split scene percentages
 
 ### 1.4 Particles
 
-TODO: implement deterministic boundary/interior sampling with at most 256 particles per object; assign positive masses reproducing total mass, centre of mass, and inertia.
+Implementation: [particles.py](particles.py), using only the existing NumPy installation. Geometry is rounded to the dataset's float32 radius/vertices before sampling; positions and mass fitting use float64. Sampling original and reloaded geometry therefore gives identical positions and numbering.
 
-Report: sampling and mass-solving methods, numerical errors, and validation commands — pending.
+Sampling and ordering:
+
+- Boundary first: circles start at +x and proceed counter-clockwise, with `max(8, ceil(2πr / 0.05))` points. Polygons start at stored vertex 0; each edge has `ceil(length / 0.05)` equal segments, including each corner once.
+- Interior next: a grid `h × (integer x, integer y)` centred at the origin, keeping points at least `h/2` inside the outline. Sort by y, then x.
+- Start with `h = 0.050 m`. If the total exceeds 256, use the first fitting spacing in **1 mm increments**. The assignment does not specify an increment; this convention matches its radius-0.45 m example: **250 points at h = 0.053 m**. Boundary positions remain unchanged.
+
+Mass fitting: use a three-variable Newton solve with positive softmax weights to match total mass, zero first moment, and the Box2D centre-of-mass inertia:
+
+```text
+sum(m_i) = M
+sum(m_i * p_i) = (0, 0)
+sum(m_i * |p_i|²) = I
+```
+
+Features are `(x/L, y/L, |p|²/L²)`, where `L` is the largest particle distance from the origin. The Hessian is their weighted covariance. Final checks require positive masses and all relative moment errors < 1e-6; centroid error is normalized by `L` because its target is zero.
+
+Integration: `GeneratedScene.particle_data` contains particle sets in dynamic-body order, episode body indices, and `hinge_body`, `hinge_particle`, `hinge_local`, `pin_body`, `pin_particle`, `pin_local`, and `pin_world` arrays. Hinges require boundary indices; pins may use boundary or interior indices. Dataset-facing validation rejects anchors that are not at sampled particles. Final shard serialization remains for 1.7.
+
+Reproduce (PowerShell, project root):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest -v test_parameters test_scene_templates test_particles
+& 'D:\conda-envs\cp4281-as1\python.exe' -B audit_1_4.py --samples 3000 --per-type 20 --seed 4281
+```
+
+Validation: all 23 tests passed, including boundary spacing/corners, complete interior grids, first-fitting spacing, serialization round trips, positive masses against Box2D moments, invalid-anchor rejection, and attachment indices across all seven templates. The section 1.3 audit and previews were also regenerated.
+
+Artifacts: [particle examples](outputs/section_1_4/particle_examples.png), [attachment indices](outputs/section_1_4/attachment_indices.png), [statistics](outputs/section_1_4/particle_statistics.png), [summary](outputs/section_1_4/summary.json), and [per-object results](outputs/section_1_4/objects.csv). `particle_examples.npz` stores the three illustrated point sets and masses.
+
+| Report result (seed 4281) | Measured value |
+|---|---:|
+| Random object audit | 3,000; 1,000 of each shape |
+| Particle count / boundary count ranges | 22–256 / 13–80 |
+| Interior spacing range | 0.050–0.067 m |
+| Objects requiring a coarser grid | 5.333% |
+| Smallest particle mass / body mass | 0.00174535; all masses positive |
+| Maximum mass relative error, float64 / float32 | 7.51e-16 / 2.97e-7 |
+| Maximum normalized centroid error, float64 / float32 | 6.89e-13 / 4.78e-8 |
+| Maximum inertia relative error, float64 / float32 | 2.41e-12 / 2.12e-7 |
+| Maximum absolute centroid error, float64 / float32 | 3.96e-13 m / 2.43e-8 m |
+| Attachment audit | 140 scenes, 344 dynamic bodies, 60 hinges, 40 pins; all indices valid |
+
+All audited objects satisfy the 256-point limit and 1e-6 moment tolerance, including after positions and masses are cast to float32. These are particle validation results, not final dataset statistics.
 
 ### 1.5 Simulation settings
 

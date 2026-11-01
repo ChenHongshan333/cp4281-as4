@@ -30,6 +30,7 @@ def preferred_preview(generated):
 
 def initial_metadata(generated):
     plan = generated.plan
+    particles = generated.particle_data
     return {
         'scene_type': plan.scene_type, 'seed': generated.seed, 'split': generated.split,
         'index': generated.index, 'attempt': generated.attempt,
@@ -40,6 +41,9 @@ def initial_metadata(generated):
                      'vertices': obj.geometry.vertices.tolist(), 'density': obj.density,
                      'friction': obj.friction, 'restitution': obj.restitution} for obj in plan.objects],
         'hinges': plan.hinges, 'pin': plan.pin,
+        'dynamic': particles.dynamic.tolist(),
+        'hinge_body': particles.hinge_body.tolist(), 'hinge_particle': particles.hinge_particle.tolist(),
+        'pin_body': particles.pin_body.tolist(), 'pin_particle': particles.pin_particle.tolist(),
         'ramp': None if plan.ramp is None else {'position': plan.ramp.position,
                                                'vertices': plan.ramp.geometry.vertices.tolist()},
     }
