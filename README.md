@@ -4,7 +4,7 @@
 
 Project log following the structure of [assignment.md](assignment.md). As work progresses, record verified reproduction commands, artifact paths, and results needed for the reports in the relevant sections.
 
-Status: section 1.1 implemented and verified locally. Random data generation and model training have not started. Continue to subsequent sections only after the current section is complete and the user requests the next step.
+Status: sections 1.1–1.3 implemented and verified locally, including all seven scene templates. Particle construction, full trajectory QA, final dataset shards, and model training remain unfinished. Continue to subsequent sections only after the current section is complete and the user requests the next step.
 
 ## The idea: rigid bodies as particles
 
@@ -56,19 +56,102 @@ Results: all six checks passed: falling ball, three shapes, hinge, pinned lever 
 | Maximum wall penetration across these checks | 0.0076 mm |
 | Circle / box / triangle masses at density 1.5 kg/m² | 0.188496 / 0.300000 / 0.270000 kg |
 
-Scope: these checks use fixed, initially non-overlapping placements. Random placement/rejection, particle-indexed attachments, full episode QA, and the final dataset shard format remain for their respective sections. The preview `.npz` files are validation artifacts, not training shards.
+Scope: these six checks use fixed, initially non-overlapping placements. Sections 1.2–1.3 add parameter sampling, placement checks, and seven randomized templates. Particle-indexed attachments, full episode QA, and the final dataset shard format remain for their respective sections. The preview `.npz` files are validation artifacts, not training shards.
 
 ### 1.2 Recommended settings
 
-TODO: sample shapes, sizes, density, friction, and restitution within the specified ranges, and enforce the mass-ratio limit.
+Implementation: [parameters.py](parameters.py) samples object parameters from a caller-supplied NumPy RNG, rejects invalid shapes without changing the selected kind, and adjusts densities to enforce a maximum mass ratio of 50. No additional packages were installed.
 
-Report: actual sampling distributions, ranges, and histogram paths — pending.
+| Parameter | Sampling rule |
+|---|---|
+| Shape kind | Circle, box, triangle with equal probability; scene-specific overrides are defined in 1.3. |
+| Circle radius | Log-uniform, 0.1–0.5 m. |
+| Box half-extents | Independently log-uniform, 0.1–0.5 m; reject aspect ratio > 4. |
+| Triangle | Circumradius log-uniform, 0.18–0.6 m; three independent uniform angles on the circle, sorted counter-clockwise; recenter at centroid. Reject minimum angle < 20°. |
+| Minimum size | Reject thickness < 0.2 m or area < π × 0.1² m². Triangle thickness is its smallest altitude. |
+| Density | Log-uniform, 0.5–4 kg/m²; multiply the lightest object's density by 1.5, capped at 4, until the ratio holds; if already capped, divide the heaviest density by 1.5, floored at 0.5. Recompute lightest/heaviest after each adjustment. |
+| Friction | Objects: uniform 0.1–1.0; shared arena surface: uniform 0.3–1.0. |
+| Restitution | Zero with probability 0.3; otherwise uniform 0–0.6. Static surfaces remain zero. |
+| Object count | Uniform integer 1–4 for this generic audit only; scene-specific counts are defined in 1.3. |
+
+Placement helpers compute shape distances, including rotated polygons and circles. `add_sampled_body` rejects proposals with less than 2 cm clearance before creating a Box2D body. `stack_position` sets a 5 mm vertical gap; touching hinge placements use zero clearance and are checked for penetration ≤ 0.1 mm. Hinges must use boundary points, and pins must lie inside or on the body. Tree structure, one-pin limit, and free revolute joints are enforced. Particle-index membership remains for 1.4; scene-specific position and velocity draws are defined in 1.3.
+
+Reproduce using the existing environment (PowerShell, project root):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest -v test_parameters
+& 'D:\conda-envs\cp4281-as1\python.exe' -B audit_1_2.py --scenes 5000 --seed 4281
+```
+
+Validation: all 9 tests passed, including analytic clearance cases, stack spacing, extreme mass-ratio correction, seed reproducibility, sampled geometry/mass agreement with Box2D, and invalid attachment rejection. All six section 1.1 checks also passed after the attachment changes.
+
+Audit artifacts: [parameter histograms](outputs/section_1_2/parameter_histograms.png), [summary](outputs/section_1_2/summary.json), and [sample parameters](outputs/section_1_2/samples.csv). These are 5,000 parameter groups containing 12,468 objects, not simulated episodes or the final train/val/test statistics.
+
+| Report result (seed 4281) | Measured value |
+|---|---:|
+| Circle / box / triangle | 33.373% / 33.895% / 32.732% |
+| Groups with 1 / 2 / 3 / 4 objects | 25.12% / 24.94% / 25.40% / 24.54% |
+| Zero restitution | 30.165% |
+| Maximum mass ratio | 49.9374 |
+| Groups needing density correction | 0.42% (26 total adjustments) |
+| Minimum accepted thickness / area / triangle angle | 0.200015 m / 0.031427 m² / 20.0118° |
+| Circle radius range | 0.100018–0.499960 m |
+| Box hx / hy ranges | 0.100007–0.499941 m / 0.100012–0.499887 m |
+| Triangle circumradius range | 0.180024–0.599989 m |
+| Final density range | 0.500220–3.999432 kg/m² |
+| Object / arena friction ranges | 0.100004–0.999933 / 0.300022–0.999888 |
+| Restitution range | 0–0.599954 |
+
+Shape proposals: 21,550; rejected: 9,082 (42.144%). First failure reasons: triangle angle 7,349; minimum thickness 1,663; box aspect ratio 70; minimum area 0. These are shape-sampling rejections, not section 1.6 episode QA rejections. Accepted triangle radii are conditioned by angle/size rejection, so their histogram need not remain log-uniform; density corrections likewise alter the proposal distribution.
 
 ### 1.3 Scene types
 
-TODO: implement `drop`, `stack`, `chain`, `articulated`, `pinned`, `ramp`, and `collide`.
+Implementation: [scene_templates.py](scene_templates.py) builds initial-state plans, rejects invalid placements, adjusts masses, and then creates Box2D bodies and attachments in order. `generate_scene()` chooses each template with probability 1/7 unless a type is supplied. All work uses the existing local CPU environment; no packages were added.
 
-Report: scene-type, object-count (1–4), hinge/pin, and shape percentages for each split — pending data generation.
+| Template | Initial-state sampling |
+|---|---|
+| `drop` | 1–4 objects; centre x uniform ±2.5 m, y uniform 0.5–3.5 m subject to clearance; each velocity component uniform ±2 m/s, spin uniform ±3 rad/s. |
+| `stack` | 2–4 objects; kind probabilities box/circle/triangle = 0.8/0.1/0.1; tilt uniform ±0.1 rad; base x uniform ±1 m. Subsequent objects have a 5 mm vertical gap and a uniform sideways shift up to 35% of the lower width. For 3–4 objects, a 50% branch replaces the last stacked object with a projectile at 3–6 m/s. |
+| `chain` | 1–4 objects; root pinned at x uniform ±1.2 m and y uniform 2.5–4 m. Each later object hinges to the previous one, with attachment directions within ±0.35 rad of downward. Group spin is uniform ±3 rad/s about the pin. |
+| `articulated` | 2–4 objects; root centre x uniform ±2.5 m, y uniform 2–3.5 m. Each later object attaches to a uniformly selected earlier object in a random direction. Group translation components are uniform ±2 m/s; spin uniform ±2 rad/s about the mass-weighted centre. |
+| `pinned` | One pinned lever plus 1–3 free objects. A 70% branch uses a box of length uniform 0.7–1 m and aspect ratio uniform 3–4, conditioned on thickness ≥ 0.2 m. Lever centre/pin: x uniform ±0.6 m, y uniform 0.65–1.1 m, tilt uniform ±0.15 rad. Each free object either drops from y uniform 1.7–3.5 m or is thrown at 2–5 m/s, with equal probability. |
+| `ramp` | 1–3 objects; ramp length uniform 2–3.5 m, slope uniform 10–40°, mirrored with equal probability. Objects start 2 cm above the face to respect initial clearance; boxes align with the slope. Each object has a 50% chance of downhill speed uniform 0–1.5 m/s. |
+| `collide` | Equal-probability modes: 2–4 objects launched from both sides at 2–6 m/s toward a common meeting point; or one projectile at 3–7 m/s aimed at 1–3 stationary objects initially 2 cm above the ground. |
+
+Counts are uniform integers within each template's range before placement rejection. Free orientations are uniform ±π unless the table specifies alignment/tilt. Projectile proposals choose a side uniformly, speed uniformly in the listed range, elevation uniform −0.15–0.25 rad, and centre |x| uniform 2.3–3.1 m (2.5–3.1 m for `collide` projectiles); start height is derived from the ballistic target and accepted only within 0.3–6 m. Head-on objects share a meeting time uniform 0.5–0.9 s and meeting point x uniform ±0.3 m, y uniform 0.6–1.3 m, with placements rejected outside the speed/clearance limits. Accepted distributions are therefore conditional on placement validity.
+
+Hinges align supporting boundary points without overlap, using polygon corners or evenly spaced circle points. Pins use a root boundary point (`chain`) or centroid (`pinned`). Group velocities include `ω × offset`, keeping initial hinge velocities consistent; individual body speeds can exceed the sampled group translation. Particle masses and stored particle indices remain for 1.4.
+
+Reproducibility: RNG keys are `(seed, split_code, index, attempt)` with train/val/test codes 0/1/2. Reserved attempt `2**32-1` selects the template independently and keeps it fixed during layout retries. `replay_scene(scene_type, seed=..., split=..., index=..., attempt=...)` directly rebuilds a saved attempt. Preview JSON files contain these keys and complete initial parameters.
+
+Reproduce the tests, audit, and seven-scene animation (PowerShell, project root):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest -v test_parameters test_scene_templates
+& 'D:\conda-envs\cp4281-as1\python.exe' -B audit_1_3.py --per-type 50 --split-size 140 --rollouts-per-type 5 --gif
+```
+
+Validation: all 15 tests passed. Checks include per-template parameter ranges, initial clearance, connection structure, consistent joint velocities, reachable variants, independent splits, and identical replayed 300-frame trajectories, including a retried ramp placement.
+
+Artifacts in `outputs/section_1_3/`: [seven-scene GIF](outputs/section_1_3/seven_scenes.gif), [initial scenes](outputs/section_1_3/initial_scenes.png), [distributions](outputs/section_1_3/scene_distributions.png), [summary](outputs/section_1_3/summary.json), and [initial parameters](outputs/section_1_3/initial_parameters.csv). Each template also has a preview `.npz` trajectory and `_initial.json` recipe. These are audit/preview files, not final dataset shards.
+
+| Report result (seed 4281) | Measured value |
+|---|---:|
+| Forced-template initial-state audit | 50 per type; 350 states, 865 objects |
+| Additional random initial states | 140 per split; all seven types in each split |
+| Forced-audit states with 1 / 2 / 3 / 4 objects | 15.143% / 43.714% / 20.000% / 21.143% |
+| Forced-audit circle / box / triangle objects | 30.636% / 39.884% / 29.480% |
+| Forced-audit states with hinges / pins | 24.571% / 28.571% |
+| Projectile stacks among eligible stacks | 15 / 25 |
+| Special long-lever branch | 40 / 50 |
+| Initially sliding ramp objects | 35 / 87 |
+| Head-on / projectile collision modes | 25 / 25 |
+| Forced-audit layout attempts / rejected layouts | 351 / 1 |
+| Completed rollouts | 35 × 300 frames; all finite, static bodies stationary |
+| Maximum hinge gap / pin drift in those rollouts | 13.547 mm / 1.860 mm |
+| Rollouts with hinge gap or pin drift > 2 cm | 0 |
+
+Per-template object/shape/attachment percentages and per-split scene percentages are in `summary.json`; parameter histograms cover positions, velocities, spins, ramp dimensions, lever dimensions, stack tilt/offset, and projectile speeds. These small audit proportions fluctuate around their configured probabilities and must be recomputed on the final dataset for the report. Full penetration/speed/bounds/rest checks and episode rejection statistics remain for 1.6.
 
 ### 1.4 Particles
 

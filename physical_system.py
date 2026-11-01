@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 import numpy as np
 import pyb2d3 as b2d
 
+from parameters import Geometry, PlacedShape, point_signed_distance, signed_distance
+
 FPS = 60
 FRAMES = 300
 
@@ -143,6 +145,12 @@ class PhysicalScene:
         point_b = np.array(tuple(b.handle.world_point(local_b)))
         if not np.isfinite([point_a, point_b]).all() or np.linalg.norm(point_a - point_b) > 1e-4:
             raise ValueError('Hinge anchors must initially coincide within 0.1 mm.')
+        for body, local in [(a, local_a), (b, local_b)]:
+            shape = PlacedShape(Geometry(body.kind, body.radius, body.vertices), (0, 0))
+            if abs(point_signed_distance(local, shape)) > 1e-4:
+                raise ValueError('Hinge anchors must lie on the object boundary.')
+        if signed_distance(PlacedShape.from_body(a), PlacedShape.from_body(b)) < -1e-4:
+            raise ValueError('Hinged objects must not initially overlap by more than 0.1 mm.')
         joint = self.world.create_revolute_joint(
             a.handle, b.handle, local_anchor_a=local_a, local_anchor_b=local_b,
             collide_connected=True,
@@ -158,6 +166,9 @@ class PhysicalScene:
         world_point = tuple(body.handle.world_point(local_point))
         if not np.isfinite(world_point).all():
             raise ValueError('Pin anchor must be finite.')
+        shape = PlacedShape(Geometry(body.kind, body.radius, body.vertices), (0, 0))
+        if point_signed_distance(local_point, shape) > 1e-4:
+            raise ValueError('A pin must lie inside or on the object.')
         # A shapeless anchor at the origin cannot block ground/wall collisions.
         self._anchor = self.world.create_static_body(position=(0, 0), enable_sleep=False)
         joint = self.world.create_revolute_joint(
