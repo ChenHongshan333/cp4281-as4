@@ -4,7 +4,7 @@
 
 Project log following the structure of [assignment.md](assignment.md). As work progresses, record verified reproduction commands, artifact paths, and results needed for the reports in the relevant sections.
 
-Status: sections 1.1–1.5 implemented and verified locally, including all seven templates, particle-indexed attachments, and saved-construction replay. Full trajectory QA, final dataset shards, and model training remain unfinished. Continue to subsequent sections only after the current section is complete and the user requests the next step.
+Status: sections 1.1–1.6 implemented and verified locally, including particle-indexed scenes, exact construction replay, and quality-filtered episode generation. Final dataset shards and model training remain unfinished. Continue to subsequent sections only after the current section is complete and the user requests the next step.
 
 ## The idea: rigid bodies as particles
 
@@ -56,7 +56,7 @@ Results: all six checks passed: falling ball, three shapes, hinge, pinned lever 
 | Maximum wall penetration across these checks | 0.0076 mm |
 | Circle / box / triangle masses at density 1.5 kg/m² | 0.188496 / 0.300000 / 0.270000 kg |
 
-Scope: these six checks use fixed, initially non-overlapping placements. Sections 1.2–1.4 add parameter sampling, seven randomized templates, and particle-indexed attachments. Full episode QA and the final dataset shard format remain for their respective sections. The preview `.npz` files are validation artifacts, not training shards.
+Scope: these six checks use fixed, initially non-overlapping placements. Sections 1.2–1.4 add parameter sampling, seven randomized templates, and particle-indexed attachments; section 1.6 filters episodes by quality. The final dataset shard format remains for 1.7. Preview `.npz` files are validation artifacts, not training shards.
 
 ### 1.2 Recommended settings
 
@@ -151,7 +151,7 @@ Artifacts in `outputs/section_1_3/`: [seven-scene GIF](outputs/section_1_3/seven
 | Maximum hinge gap / pin drift in those rollouts | 13.547 mm / 1.860 mm |
 | Rollouts with hinge gap or pin drift > 2 cm | 0 |
 
-Per-template object/shape/attachment percentages and per-split scene percentages are in `summary.json`; parameter histograms cover positions, velocities, spins, ramp dimensions, lever dimensions, stack tilt/offset, and projectile speeds. These small audit proportions fluctuate around their configured probabilities and must be recomputed on the final dataset for the report. Full penetration/speed/bounds/rest checks and episode rejection statistics remain for 1.6.
+Per-template object/shape/attachment percentages and per-split scene percentages are in `summary.json`; parameter histograms cover positions, velocities, spins, ramp dimensions, lever dimensions, stack tilt/offset, and projectile speeds. These small audit proportions fluctuate around their configured probabilities and must be recomputed on the final dataset for the report. Full quality checks and episode rejection accounting are implemented in 1.6.
 
 ### 1.4 Particles
 
@@ -246,13 +246,44 @@ Artifacts in `outputs/section_1_5/`: [settings](outputs/section_1_5/settings.jso
 | Static bodies stationary / sleeping disabled | All audited scenes |
 | Positive-spin stress check after 1 s | Continuous angle +290.7695 rad; frame-only unwrapping would give −86.2216 rad |
 
-The spin-300 rad/s stress fixture tests the recorder and is not a training episode. Tests also check actual step/contact API calls, analytic free-flight timing, joint defaults, frame-0 preservation, creation order, and rejection of mismatched recipe protocols or binding versions. Full episode quality screening remains for 1.6.
+The spin-300 rad/s stress fixture tests the recorder and is not a training episode. Tests also check actual step/contact API calls, analytic free-flight timing, joint defaults, frame-0 preservation, creation order, and rejection of mismatched recipe protocols or binding versions. Episode quality screening is implemented in 1.6.
 
 ### 1.6 Quality checks
 
-TODO: check hinge gap, pin drift, penetration, speed, bounds, and non-finite values; save QA metrics for accepted episodes.
+Implementation: [quality_checks.py](quality_checks.py) provides numeric checks and a live recorded-frame monitor. [episode_generator.py](episode_generator.py) supplies `generate_episode(seed=..., split=..., index=...)`, returning only an accepted episode: trajectory in `.data['traj']`, five metrics in `.qa`, and the retained seed/attempt in `.generated`. No dependencies were added.
 
-Report: rejection counts and percentages of total attempts by reason, plus quality statistics for accepted episodes — pending.
+Checks use the exact assignment limits: hinge gap, pin drift, or penetration > 0.02 m; linear speed > 20 m/s; COM outside x ∈ [−4.2, 4.2], y ∈ [−0.2, 12]; or any non-finite observed value. Equality at the rejection thresholds is allowed. All recorded frames are checked; penetration is measured at frames **0, 4, …, 296** (75 checks).
+
+Hinge/pin gaps use the indexed particles transformed by the live engine. Velocities come directly from Box2D. Penetration uses actual world-space convex outlines, an AABB broad phase, and signed shape distances. All pairs containing a dynamic body are checked, including ground/walls/ramp and hinged neighbours. Static–static pairs are excluded because arena fixtures overlap by design. Rest fraction counts frames where **every** dynamic body has speed < 0.02 m/s and |spin| < 0.05 rad/s.
+
+The pipeline keeps the chosen scene type fixed and increments one shared attempt counter across layout and QA failures. Each rejected attempt stops at its first failing frame; only complete 300-frame passes are retained. The default limit is 100 attempts, with a logged failure if exhausted. Retained fields are `max_hinge_gap`, `max_pin_drift`, `max_penetration`, `max_speed`, and `rest_frac`.
+
+Accounting: layout failures are separate. QA primary reasons are exclusive, with priority `invalid`, `hinge_gap`, `pin_drift`, `penetration`, `speed`, `bounds`. Non-finite frames reject immediately; all detected reasons on a finite failing frame are also logged. Both all-attempt and simulated-attempt percentage denominators are reported. Rejected QA values describe the prefix through rejection; accepted values cover all 300 frames.
+
+Reproduce (PowerShell, project root):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest -v test_parameters test_scene_templates test_particles test_simulation test_quality_checks
+& 'D:\conda-envs\cp4281-as1\python.exe' -B audit_1_6.py --per-type 30 --split-size 35 --seed 4281
+```
+
+The audit requests 30 accepted episodes per template plus 35 per random split. Random split indices start at 1,000,000 to avoid overlap with the balanced audit. All 44 tests passed, including 13 QA tests covering every rejection rule, exact thresholds, rest/cadence semantics, safe NaN/Inf rejection, bounded retries, and deterministic accepted replay. The observer also preserves the unmonitored motion trajectory.
+
+Artifacts in `outputs/section_1_6/`: [summary](outputs/section_1_6/summary.json), [attempt log](outputs/section_1_6/attempts.jsonl), [accepted metrics](outputs/section_1_6/accepted.csv), [quality distributions](outputs/section_1_6/quality_distributions.png), and seven accepted recipe/episode pairs. These are audit files, not final shards.
+
+| Report result (seed 4281) | Measured value |
+|---|---:|
+| Accepted episodes | 315: 210 balanced + 105 random |
+| Total attempts / QA-checked attempts | 320 / 318 |
+| Layout failures | 2 ramp placements; 0.625% of all attempts |
+| QA failures | 3 hinge-gap failures; 0.9375% of all attempts, 0.9434% of QA-checked attempts |
+| Other QA primary reasons | Invalid, pin drift, penetration, speed, bounds: 0 each in this audit |
+| Maximum retained hinge gap / pin drift | 19.3378 mm / 7.6666 mm |
+| Maximum retained penetration / speed | 9.0703 mm / 14.3787 m/s |
+| Mean / median retained rest fraction | 37.269% / 43.333% |
+| Saved accepted example replays | 7 / 7: identical trajectory bytes and QA values |
+
+Natural retry example: `articulated`, train index 24, seed 4281 rejected attempts 0/1 at frames 45/42 for hinge gaps; attempt 2 passed. Replaying the first rejected key reproduced its frame, reason, and partial QA exactly. These small-audit rejection rates must be recomputed on the final dataset.
 
 ### 1.7 Loading the data in PyTorch
 

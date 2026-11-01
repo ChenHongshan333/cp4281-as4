@@ -251,10 +251,11 @@ class PhysicalScene:
         return scene
 
 
-def record(scene: PhysicalScene, frames: int = FRAMES) -> dict[str, np.ndarray]:
+def record(scene: PhysicalScene, frames: int = FRAMES, on_frame=None) -> dict[str, np.ndarray]:
     """Record the current state as frame 0, then advance at 60 Hz.
 
-    These small validation trajectories are not Part 1 dataset shards.
+    An optional on_frame(frame, scene, poses) observer can reject bad episodes.
+    Returned arrays are recordings; shard serialization is a separate step.
     """
     if frames < 1:
         raise ValueError('At least one frame is required.')
@@ -279,5 +280,7 @@ def record(scene: PhysicalScene, frames: int = FRAMES) -> dict[str, np.ndarray]:
         poses[:, frame, 2] = continuous_angles
         hinge_gap[frame] = max((joint.gap() for joint in scene.hinges), default=0.0)
         pin_drift[frame] = max((joint.gap() for joint in scene.pins), default=0.0)
+        if on_frame is not None:
+            on_frame(frame, scene, poses[:, frame])
     return {'time': np.arange(frames) / FPS, 'traj': poses.astype(np.float32),
             'hinge_gap': hinge_gap, 'pin_drift': pin_drift}

@@ -380,6 +380,13 @@ def replay_scene(scene_type, *, seed=4281, split='train', index=0, attempt=0):
     return GeneratedScene(scene, plan, seed, split, index, attempt, particleize_scene(scene))
 
 
+def choose_scene_type(*, seed=4281, split='train', index=0):
+    if split not in SPLITS or min(seed, index) < 0:
+        raise ValueError('Invalid split, seed, or index.')
+    key = [seed, SPLITS[split], index, 2**32 - 1]
+    return str(np.random.default_rng(np.random.SeedSequence(key)).choice(SCENE_TYPES))
+
+
 def generate_scene(scene_type=None, *, seed=4281, split='train', index=0, max_attempts=100):
     """Generate one initial state. Retry only placement, not trajectory QA.
 
@@ -388,9 +395,8 @@ def generate_scene(scene_type=None, *, seed=4281, split='train', index=0, max_at
     """
     if split not in SPLITS or min(seed, index) < 0 or max_attempts < 1:
         raise ValueError('Invalid split, seed, index, or attempt limit.')
-    prefix = [seed, SPLITS[split], index]
     if scene_type is None:
-        scene_type = str(np.random.default_rng(np.random.SeedSequence(prefix + [2**32 - 1])).choice(SCENE_TYPES))
+        scene_type = choose_scene_type(seed=seed, split=split, index=index)
     if scene_type not in SCENE_TYPES:
         raise ValueError(f'Unknown scene type: {scene_type}')
     reason = None
