@@ -355,7 +355,7 @@ export TMPDIR="$HOME/cp4281-as4/.tmp"
 "$HOME/cp4281-as4/.venv/bin/python" -c "import numpy, pyb2d3; from importlib.metadata import version; print(numpy.__version__, version('pyb2d3'))"
 ```
 
-The completed formal run used the earlier flat source bundle in `~/cp4281-as4/src/`. The reorganized code is local; the commands below prepare a fresh `~/cp4281-as4/repo/` checkout while reusing the existing cluster environment and data paths. The old flat archive remains available as `outputs/section_1_7/cluster_source.zip`.
+The completed formal run used the earlier flat source bundle in `~/cp4281-as4/src/`. The user has uploaded and extracted the reorganized code into `~/cp4281-as4/repo/`, reusing the existing cluster environment and data paths. The new generation entry point passed `--help` on the cluster. The old flat archive remains available as `outputs/section_1_7/cluster_source.zip`.
 
 Build the current source-only archive with its SHA-256 manifest. It includes packages, tests, batch scripts, report Markdown and assignment text, excluding environments, data, caches and generated figures. Use the same SSH alias as the working login:
 
@@ -363,7 +363,7 @@ Build the current source-only archive with its SHA-256 manifest. It includes pac
 & 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.package_cluster
 ```
 
-Upload from local PowerShell, then extract on the cluster (current structured bundle has not been uploaded automatically):
+Reproduce the completed upload from local PowerShell, then extract on the cluster:
 
 ```powershell
 scp "D:\NUS CS\Y3 S1\CP4281\assignments\as4\outputs\section_1_7\cluster_source_structured.zip" soc-cluster:/home/h/hongshan/cp4281-as4/
@@ -374,6 +374,8 @@ scp "D:\NUS CS\Y3 S1\CP4281\assignments\as4\outputs\section_1_7\cluster_source_s
 cd "$HOME/cp4281-as4/repo"
 ls
 ```
+
+Verified on the cluster: `"$HOME/cp4281-as4/.venv/bin/python" -B -m scripts.generate_dataset --help` displayed the expected generation arguments. This check imported the generator successfully and generated no new episodes. Use `~/cp4281-as4/repo/` as the working directory for future commands.
 
 Compute-node validation completed: the user reported all 44 tests passed in 7.534 s. The command uses no PyTorch and generates no dataset:
 
