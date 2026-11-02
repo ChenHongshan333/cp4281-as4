@@ -1,4 +1,4 @@
-"""Assignment section 2.1 entry point. No physics engine or motion cache."""
+"""Section 2.1 inference source, copied into submission/ when packaging."""
 
 from pathlib import Path
 

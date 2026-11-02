@@ -1,6 +1,7 @@
 """Small reference network for interface development, not a final model choice.
 
 This module and predict.py depend only on NumPy/PyTorch, not the generator.
+The submission packager copies these sources into the final standalone bundle.
 Scene encoding reads a fixed set of description fields; trajectories, QA, seeds
 and initial dynamic velocities are never model inputs.
 """

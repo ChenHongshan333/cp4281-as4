@@ -11,7 +11,8 @@ Repository layout:
 | Directory | Contents |
 |---|---|
 | `rigid_sim/` | Reusable physics, scene/particle generation, QA, shard I/O and the unchanged assignment reader. |
-| `submission/` | Portable inference interface, provisional reference network and runtime requirements; trained weights pending. |
+| `learned_sim/` | Part 2 model, inference interface and runtime requirements, maintained as development sources. |
+| `submission/` | Generated standalone hand-in bundle; created only when packaging weights, ignored by Git. |
 | `scripts/` | Module entry points; `audits/`, `benchmarks/` and `reporting/` group their respective tools. |
 | `tests/` | All unit and integration tests. |
 | `cluster/` | Slurm batch scripts. |
@@ -538,7 +539,7 @@ Model design, training commands, configuration, random seeds, and weight paths: 
 
 Status: interface implementation and local checks complete; trained weights and final model/history selection remain pending. The earlier history-4 examples do not select the model's history.
 
-[predict.py](submission/predict.py) defines `Simulator.history`, `__init__(weights_dir: str, device: str = "cuda")`, and `step(batch)`. Initialization loads `weights_dir/model.pt` once; missing weights raise an error. Both `submission.predict` and a direct `import predict` from the submission directory work without importing the generator or a physics engine.
+[predict.py](learned_sim/predict.py) defines `Simulator.history`, `__init__(weights_dir: str, device: str = "cuda")`, and `step(batch)`. Initialization loads `weights_dir/model.pt` once; missing weights raise an error. Development imports use `learned_sim.predict`. The generated submission supports direct `import predict` without the project source tree or a physics engine.
 
 | Value | Contract |
 |---|---|
@@ -551,9 +552,9 @@ Dynamic rows follow `scene.dynamic`. Attachment body indices refer to the full E
 
 Calls can mix episodes and frame numbers. Only scene-description features may be cached; motion information must not persist across calls. Inference must use trained neural weights without calling a physics engine. Section 2.2 also limits grading to one 24 GB GPU and average step time below 1 second at batch size 256.
 
-[model.py](submission/model.py) provides a provisional 57,100-parameter scene MLP predicting increments added to the latest pose. Its inputs include current poses, history differences, shape/material/mass descriptors, static poses, and hinge/pin anchors mapped to dynamic slots. It does not read trajectories, QA, seeds, initial dynamic poses or initial velocities. This reference network establishes the interface and is not a final architecture choice.
+[model.py](learned_sim/model.py) provides a provisional 57,100-parameter scene MLP predicting increments added to the latest pose. Its inputs include current poses, history differences, shape/material/mass descriptors, static poses, and hinge/pin anchors mapped to dynamic slots. It does not read trajectories, QA, seeds, initial dynamic poses or initial velocities. This reference network establishes the interface and is not a final architecture choice.
 
-Provisional history is **2**, the minimum needed to estimate velocity from poses. `DEFAULT_HISTORY` in `submission/model.py` is the declaration source; checkpoint settings must match `Simulator.history`. Change it before training another history, then compare validation results before making the final choice. Checkpoints store format/model identifiers, configuration and a strict state dict; inference uses evaluation and inference modes.
+Provisional history is **2**, the minimum needed to estimate velocity from poses. `DEFAULT_HISTORY` in `learned_sim/model.py` is the declaration source; checkpoint settings must match `Simulator.history`. Change it before training another history, then compare validation results before making the final choice. Checkpoints store format/model identifiers, configuration and a strict state dict; inference uses evaluation and inference modes.
 
 Reproduce locally from the project root (PowerShell, existing environment; no installation):
 
@@ -563,13 +564,21 @@ Reproduce locally from the project root (PowerShell, existing environment; no in
 & 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest discover -s tests -t . -v
 ```
 
-All **77 tests passed**, including 14 new interface tests covering weight-dependent predictions, continuous angles, batch sizes 1/256, padding isolation, full-body ID mapping, absent trajectories, unchanged inputs, interleaved calls, training gradients, history/checkpoint mismatch, and standalone imports. The unchanged assignment reader still passed its source-copy check.
+All **79 tests passed**, including **16 interface/packaging tests** covering weight-dependent predictions, continuous angles, batch sizes 1/256, padding isolation, full-body ID mapping, absent trajectories, unchanged inputs, interleaved calls, training gradients, history/checkpoint mismatch, standalone bundle loading, and packaging guards. The unchanged assignment reader still passed its source-copy check.
 
-The existing 50-episode local benchmark validation shard covered all seven templates and 1–4 objects. The audit passed at batch sizes 1/7/256 with `traj=None`, mixed time windows, repeated calls, and three feedback steps. On local CPU with one PyTorch thread, five timed 256-scene calls averaged **0.0236 s**. This is an interface smoke measurement, not a GPU limit certification or an accuracy result. Report: [interface_check.json](outputs/section_2_1/interface_check.json).
+The existing 50-episode local benchmark validation shard covered all seven templates and 1–4 objects. The audit passed at batch sizes 1/7/256 with `traj=None`, mixed time windows, repeated calls, and three feedback steps. After the directory move, five timed 256-scene calls on local CPU with one PyTorch thread averaged **0.0278 s**. This is an interface smoke measurement, not a GPU limit certification or an accuracy result. Report: [interface_check.json](outputs/section_2_1/interface_check.json).
 
-`--smoke` explicitly creates untrained test weights under `.tmp/` and deletes them afterward. No formal checkpoint is present in `submission/`; it is not ready for grading. For a future checkpoint, replace `--smoke` with `--weights-dir <directory>` and select `--device cuda` only after GPU preflight. No E1 or ER score is computed here. No formal data was regenerated and no training or dependency installation was performed. Runtime requirements list only NumPy and PyTorch; verified local versions are NumPy 1.26.4 and PyTorch 2.7.1+cu126. Cluster GPU/PyTorch availability remains unverified.
+`--smoke` explicitly creates untrained test weights under `.tmp/` and deletes them afterward. No formal checkpoint or project-root `submission/` bundle is present. For a future checkpoint, replace `--smoke` with `--weights-dir <directory>` and select `--device cuda` only after GPU preflight. No E1 or ER score is computed here. No formal data was regenerated and no training or dependency installation was performed. Runtime requirements list only NumPy and PyTorch; verified local versions are NumPy 1.26.4 and PyTorch 2.7.1+cu126. Cluster GPU/PyTorch availability remains unverified.
 
-The source packager now includes submission Python files and requirements, but excludes weights and data. Build a separate interface source bundle locally; this does not upload anything:
+Development code lives only in `learned_sim/`. [package_submission.py](scripts/package_submission.py) validates a supplied checkpoint and copies `predict.py`, `model.py`, `__init__.py`, `requirements.txt` and `model.pt` into a fresh `submission/`. It refuses existing destinations and creates no output when weights are missing. Packaging tests use temporary test weights under `.tmp/`; they do not leave a project-root submission behind. Inspect the future packaging command now without creating a bundle:
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.package_submission --help
+```
+
+After training, invoke it with `--weights-dir` pointing to the directory containing the chosen `model.pt`; the default output is the project-root `submission/`. Regenerate a fresh bundle from development sources when needed rather than editing generated copies.
+
+The cluster source packager includes `learned_sim/`, its requirements and the submission packager, but excludes generated `submission/`, weights and data. Build a separate interface source archive locally; this does not upload anything:
 
 ```powershell
 & 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.package_cluster --output outputs/section_2_1/cluster_source_interface.zip

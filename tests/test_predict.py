@@ -10,10 +10,11 @@ import unittest
 import numpy as np
 import torch
 
-from rigid_sim.paths import PROJECT_ROOT, TEMP_DIR
+from rigid_sim.paths import TEMP_DIR
 from rigid_sim.rigid_data import Episode, collate
-from submission.model import ModelConfig, PoseMLP, encode_scene, save_checkpoint
-from submission.predict import Simulator
+from learned_sim.model import ModelConfig, PoseMLP, encode_scene, save_checkpoint
+from learned_sim.predict import Simulator
+from scripts.package_submission import package as package_submission
 
 
 def scene_fixture(count, ramp=False):
@@ -204,13 +205,33 @@ class PredictTests(unittest.TestCase):
             simulator.step(batch)
 
     def test_submission_imports_without_project_or_physics_engine(self):
+        destination = self.directory / 'portable' / 'submission'
+        package_submission(self.directory, destination)
+        for name in ('__init__.py', 'predict.py', 'model.py', 'requirements.txt', 'model.pt'):
+            self.assertTrue((destination / name).is_file())
+        self.assertEqual((destination / 'model.pt').read_bytes(),
+                         (self.directory / 'model.pt').read_bytes())
         code = ("import sys; sys.path.insert(0, sys.argv[1]); import predict; "
                 "s = predict.Simulator(sys.argv[2], device='cpu'); "
-                "assert not any(n.startswith(('rigid_sim', 'pyb2d3')) for n in sys.modules)")
+                "assert not any(n.startswith(('rigid_sim', 'learned_sim', 'pyb2d3')) for n in sys.modules)")
         result = subprocess.run([sys.executable, '-I', '-B', '-c', code,
-                                 str(PROJECT_ROOT / 'submission'), str(self.directory)],
+                                 str(destination), str(destination)],
                                 capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_packaging_does_not_overwrite_existing_files(self):
+        with tempfile.TemporaryDirectory(dir=self.directory) as path:
+            marker = Path(path) / 'keep.txt'
+            marker.write_text('keep', encoding='utf-8')
+            with self.assertRaises(FileExistsError):
+                package_submission(self.directory, path)
+            self.assertEqual(marker.read_text(encoding='utf-8'), 'keep')
+
+    def test_packaging_missing_weights_leaves_no_destination(self):
+        destination = self.directory / 'not_created'
+        with self.assertRaises(FileNotFoundError):
+            package_submission(self.directory / 'missing', destination)
+        self.assertFalse(destination.exists())
 
 
 if __name__ == '__main__':

@@ -11,8 +11,8 @@ from rigid_sim.paths import OUTPUTS_DIR, PROJECT_ROOT
 
 def package(output):
     paths = [PROJECT_ROOT / name for name in ('README.md', 'assignment.md', '.gitignore', '.gitattributes')]
-    for folder, pattern in [('rigid_sim', '*.py'), ('submission', '*.py'),
-                            ('submission', 'requirements.txt'), ('scripts', '*.py'), ('tests', '*.py'),
+    for folder, pattern in [('rigid_sim', '*.py'), ('learned_sim', '*.py'),
+                            ('learned_sim', 'requirements.txt'), ('scripts', '*.py'), ('tests', '*.py'),
                             ('cluster', '*.sbatch'), ('reports/part1', '*.md')]:
         paths.extend((PROJECT_ROOT / folder).rglob(pattern))
     paths = sorted(set(paths))

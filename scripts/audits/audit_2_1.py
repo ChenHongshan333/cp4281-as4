@@ -16,8 +16,8 @@ import torch
 
 from rigid_sim.paths import OUTPUTS_DIR, TEMP_DIR
 from rigid_sim.rigid_data import RigidBodyDataset, collate
-from submission.model import PoseMLP, save_checkpoint
-from submission.predict import Simulator
+from learned_sim.model import PoseMLP, save_checkpoint
+from learned_sim.predict import Simulator
 
 
 def audit(root, split, weights_dir, device):
