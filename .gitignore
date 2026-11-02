@@ -1,6 +1,6 @@
 __pycache__/
 *.pyc
 .venv/
-.tmp/
-outputs/
-data/
+/.tmp/
+/outputs/
+/data/

@@ -6,6 +6,27 @@ Project log following the structure of [assignment.md](assignment.md). As work p
 
 Status: sections 1.1–1.7 implemented and verified locally. The cluster passed 44 generator tests and generated the formal 100,000-episode dataset; all 100 shards passed the read-only audit. Section 1.8 has an English Markdown report draft and formal-data figures ready for review. Model training has not started. Continue to subsequent sections only when the user requests the next step.
 
+Repository layout:
+
+| Directory | Contents |
+|---|---|
+| `rigid_sim/` | Reusable physics, scene/particle generation, QA, shard I/O and the unchanged assignment reader. |
+| `scripts/` | Module entry points; `audits/`, `benchmarks/` and `reporting/` group their respective tools. |
+| `tests/` | All unit and integration tests. |
+| `cluster/` | Slurm batch scripts. |
+| `reports/part1/` | English report, editable prose template and requirement checklist. |
+| `figures/` | Original assignment illustrations. |
+| `outputs/` | Generated figures, statistics and local benchmark data; ignored by Git. |
+| `.tmp/` | Temporary files and Matplotlib caches on the project drive; ignored by Git. |
+
+Run commands from the project root with `python -m ...`; no project installation is required. [paths.py](rigid_sim/paths.py) defines shared paths. The main generation command is `python -m scripts.generate_dataset`; report generation is `python -m scripts.reporting.build_part1_report`. Run all tests with:
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest discover -s tests -t . -v
+```
+
+Restructure validation: all 63 tests and 12 CLI help checks passed. Seven accepted episodes (one per template) retained identical array bytes, QA values and attempt numbers. The assignment reader retained its exact original bytes; assignment text and existing data-file hashes were unchanged. The report regenerated at its new location with unchanged prose, equations and statistics. The current cluster bundle uses a fresh `repo/` checkout and reuses the existing environment/data directories.
+
 ## The idea: rigid bodies as particles
 
 Deterministic rigid-body particles and positive moment-matching masses are implemented in section 1.4. The neural model representation remains a Part 2 decision.
@@ -24,7 +45,7 @@ The formal dataset is stored on the cluster at `~/cp4281-as4/data/rigid_v1/`; re
 
 ### 1.1 The physical system
 
-Environment: reuse `D:\conda-envs\cp4281-as1` (Python 3.11.16, NumPy 1.26.4, Matplotlib 3.11.1, PyTorch 2.7.1+cu126). Only `pyb2d3==0.11.1` was added; the other packages were retained. Section 1.1 runs locally on CPU; GPU execution has not been tested. Bulk generation and training locations remain undecided.
+Environment: reuse `D:\conda-envs\cp4281-as1` (Python 3.11.16, NumPy 1.26.4, Matplotlib 3.11.1, PyTorch 2.7.1+cu126). Only `pyb2d3==0.11.1` was added; the other packages were retained. Section 1.1 runs locally on CPU; GPU execution has not been tested. Formal generation later completed on the cluster; training has not started.
 
 Install the missing dependency in the existing environment (already completed; 1.3 MB wheel). Keep temporary files on D: and disable pip caching. Discuss any additional downloads before installing them.
 
@@ -35,12 +56,12 @@ New-Item -ItemType Directory -Path $env:TMP -Force | Out-Null
 & 'D:\conda-envs\cp4281-as1\python.exe' -m pip install --disable-pip-version-check --no-cache-dir --no-deps --only-binary=:all: pyb2d3==0.11.1
 ```
 
-Implementation: [physical_system.py](physical_system.py) creates the 12 × 1 m ground at `(0, -0.5)` and 1 × 8 m walls at `(±4.5, 3.5)`. Bodies have one circle, box, or triangle shape; triangle vertices are recentered and ordered counter-clockwise. Hinges use coincident local anchors with connected-body collisions enabled. Pins use a shapeless static anchor. Bodies are created before hinges, then the pin; hinge cycles and multiple pins are rejected.
+Implementation: [physical_system.py](rigid_sim/physical_system.py) creates the 12 × 1 m ground at `(0, -0.5)` and 1 × 8 m walls at `(±4.5, 3.5)`. Bodies have one circle, box, or triangle shape; triangle vertices are recentered and ordered counter-clockwise. Hinges use coincident local anchors with connected-body collisions enabled. Pins use a shapeless static anchor. Bodies are created before hinges, then the pin; hinge cycles and multiple pins are rejected.
 
 Reproduce the six deterministic checks and previews (PowerShell, project root):
 
 ```powershell
-& 'D:\conda-envs\cp4281-as1\python.exe' -B demo_1_1.py --gif
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.audits.demo_1_1 --gif
 ```
 
 Artifacts: `outputs/section_1_1/` contains per-scene trajectories, `summary.json`, `initial_scenes.png`, `final_scenes.png`, `falling_ball_height.png`, and `preview.gif`. Omit `--gif` to skip animation rendering. Matplotlib caches are stored under `.tmp/` on D:.
@@ -60,7 +81,7 @@ Scope: these six checks use fixed, initially non-overlapping placements. Section
 
 ### 1.2 Recommended settings
 
-Implementation: [parameters.py](parameters.py) samples object parameters from a caller-supplied NumPy RNG, rejects invalid shapes without changing the selected kind, and adjusts densities to enforce a maximum mass ratio of 50. No additional packages were installed.
+Implementation: [parameters.py](rigid_sim/parameters.py) samples object parameters from a caller-supplied NumPy RNG, rejects invalid shapes without changing the selected kind, and adjusts densities to enforce a maximum mass ratio of 50. No additional packages were installed.
 
 | Parameter | Sampling rule |
 |---|---|
@@ -79,8 +100,8 @@ Placement helpers compute shape distances, including rotated polygons and circle
 Reproduce using the existing environment (PowerShell, project root):
 
 ```powershell
-& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest -v test_parameters
-& 'D:\conda-envs\cp4281-as1\python.exe' -B audit_1_2.py --scenes 5000 --seed 4281
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest -v tests.test_parameters
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.audits.audit_1_2 --scenes 5000 --seed 4281
 ```
 
 Validation: all 9 tests passed, including analytic clearance cases, stack spacing, extreme mass-ratio correction, seed reproducibility, sampled geometry/mass agreement with Box2D, and invalid attachment rejection. All six section 1.1 checks also passed after the attachment changes.
@@ -106,7 +127,7 @@ Shape proposals: 21,550; rejected: 9,082 (42.144%). First failure reasons: trian
 
 ### 1.3 Scene types
 
-Implementation: [scene_templates.py](scene_templates.py) builds initial-state plans, rejects invalid placements, adjusts masses, and then creates Box2D bodies and attachments in order. `generate_scene()` chooses each template with probability 1/7 unless a type is supplied. All work uses the existing local CPU environment; no packages were added.
+Implementation: [scene_templates.py](rigid_sim/scene_templates.py) builds initial-state plans, rejects invalid placements, adjusts masses, and then creates Box2D bodies and attachments in order. `generate_scene()` chooses each template with probability 1/7 unless a type is supplied. All work uses the existing local CPU environment; no packages were added.
 
 | Template | Initial-state sampling |
 |---|---|
@@ -127,8 +148,8 @@ Reproducibility: RNG keys are `(seed, split_code, index, attempt)` with train/va
 Reproduce the tests, audit, and seven-scene animation (PowerShell, project root):
 
 ```powershell
-& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest -v test_parameters test_scene_templates
-& 'D:\conda-envs\cp4281-as1\python.exe' -B audit_1_3.py --per-type 50 --split-size 140 --rollouts-per-type 5 --gif
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest -v tests.test_parameters tests.test_scene_templates
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.audits.audit_1_3 --per-type 50 --split-size 140 --rollouts-per-type 5 --gif
 ```
 
 Validation: all 15 tests passed. Checks include per-template parameter ranges, initial clearance, connection structure, consistent joint velocities, reachable variants, independent splits, and identical replayed 300-frame trajectories, including a retried ramp placement.
@@ -155,7 +176,7 @@ Per-template object/shape/attachment percentages and per-split scene percentages
 
 ### 1.4 Particles
 
-Implementation: [particles.py](particles.py), using only the existing NumPy installation. Geometry is rounded to the dataset's float32 radius/vertices before sampling; positions and mass fitting use float64. Sampling original and reloaded geometry therefore gives identical positions and numbering.
+Implementation: [particles.py](rigid_sim/particles.py), using only the existing NumPy installation. Geometry is rounded to the dataset's float32 radius/vertices before sampling; positions and mass fitting use float64. Sampling original and reloaded geometry therefore gives identical positions and numbering.
 
 Sampling and ordering:
 
@@ -178,8 +199,8 @@ Integration: `GeneratedScene.particle_data` contains particle sets in dynamic-bo
 Reproduce (PowerShell, project root):
 
 ```powershell
-& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest -v test_parameters test_scene_templates test_particles
-& 'D:\conda-envs\cp4281-as1\python.exe' -B audit_1_4.py --samples 3000 --per-type 20 --seed 4281
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest -v tests.test_parameters tests.test_scene_templates tests.test_particles
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.audits.audit_1_4 --samples 3000 --per-type 20 --seed 4281
 ```
 
 Validation: all 23 tests passed, including boundary spacing/corners, complete interior grids, first-fitting spacing, serialization round trips, positive masses against Box2D moments, invalid-anchor rejection, and attachment indices across all seven templates. The section 1.3 audit and previews were also regenerated.
@@ -203,7 +224,7 @@ All audited objects satisfy the 256-point limit and 1e-6 moment tolerance, inclu
 
 ### 1.5 Simulation settings
 
-Implementation: [simulation_settings.py](simulation_settings.py) centralizes the fixed protocol and checks `pyb2d3==0.11.1` before creating a world. [physical_system.py](physical_system.py) records centre-of-mass trajectories and saves/replays construction inputs. No dependencies were added.
+Implementation: [simulation_settings.py](rigid_sim/simulation_settings.py) centralizes the fixed protocol and checks `pyb2d3==0.11.1` before creating a world. [physical_system.py](rigid_sim/physical_system.py) records centre-of-mass trajectories and saves/replays construction inputs. No dependencies were added.
 
 | Verified protocol | Value |
 |---|---|
@@ -224,14 +245,14 @@ Replay uses `PhysicalScene.recipe()` and `PhysicalScene.from_recipe()`. Recipes 
 Reproduce the tests and seven-template audit (PowerShell, project root):
 
 ```powershell
-& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest -v test_parameters test_scene_templates test_particles test_simulation
-& 'D:\conda-envs\cp4281-as1\python.exe' -B audit_1_5.py --per-type 10 --seed 4281
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest -v tests.test_parameters tests.test_scene_templates tests.test_particles tests.test_simulation
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.audits.audit_1_5 --per-type 10 --seed 4281
 ```
 
 Replay a saved chain directly from disk and compare with its saved trajectory:
 
 ```powershell
-& 'D:\conda-envs\cp4281-as1\python.exe' -B audit_1_5.py --replay outputs/section_1_5/chain_recipe.json
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.audits.audit_1_5 --replay outputs/section_1_5/chain_recipe.json
 ```
 
 Artifacts in `outputs/section_1_5/`: [settings](outputs/section_1_5/settings.json), [summary](outputs/section_1_5/summary.json), [creation order](outputs/section_1_5/creation_order.json), [angle recording check](outputs/section_1_5/angle_unwrapping.png), and one `_recipe.json` / `_trajectory.npz` pair per template. Standalone replay writes `replayed.npz`.
@@ -250,7 +271,7 @@ The spin-300 rad/s stress fixture tests the recorder and is not a training episo
 
 ### 1.6 Quality checks
 
-Implementation: [quality_checks.py](quality_checks.py) provides numeric checks and a live recorded-frame monitor. [episode_generator.py](episode_generator.py) supplies `generate_episode(seed=..., split=..., index=...)`, returning only an accepted episode: trajectory in `.data['traj']`, five metrics in `.qa`, and the retained seed/attempt in `.generated`. No dependencies were added.
+Implementation: [quality_checks.py](rigid_sim/quality_checks.py) provides numeric checks and a live recorded-frame monitor. [episode_generator.py](rigid_sim/episode_generator.py) supplies `generate_episode(seed=..., split=..., index=...)`, returning only an accepted episode: trajectory in `.data['traj']`, five metrics in `.qa`, and the retained seed/attempt in `.generated`. No dependencies were added.
 
 Checks use the exact assignment limits: hinge gap, pin drift, or penetration > 0.02 m; linear speed > 20 m/s; COM outside x ∈ [−4.2, 4.2], y ∈ [−0.2, 12]; or any non-finite observed value. Equality at the rejection thresholds is allowed. All recorded frames are checked; penetration is measured at frames **0, 4, …, 296** (75 checks).
 
@@ -263,8 +284,8 @@ Accounting: layout failures are separate. QA primary reasons are exclusive, with
 Reproduce (PowerShell, project root):
 
 ```powershell
-& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest -v test_parameters test_scene_templates test_particles test_simulation test_quality_checks
-& 'D:\conda-envs\cp4281-as1\python.exe' -B audit_1_6.py --per-type 30 --split-size 35 --seed 4281
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest -v tests.test_parameters tests.test_scene_templates tests.test_particles tests.test_simulation tests.test_quality_checks
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.audits.audit_1_6 --per-type 30 --split-size 35 --seed 4281
 ```
 
 The audit requests 30 accepted episodes per template plus 35 per random split. Random split indices start at 1,000,000 to avoid overlap with the balanced audit. All 44 tests passed, including 13 QA tests covering every rejection rule, exact thresholds, rest/cadence semantics, safe NaN/Inf rejection, bounded retries, and deterministic accepted replay. The observer also preserves the unmonitored motion trajectory.
@@ -287,13 +308,13 @@ Natural retry example: `articulated`, train index 24, seed 4281 rejected attempt
 
 ### 1.7 Loading the data in PyTorch
 
-Implementation: [rigid_data.py](rigid_data.py) preserves the assignment's `Episode`, `read_shard`, `RigidBodyDataset`, and `collate` code unchanged. [shard_io.py](shard_io.py) writes compressed, pickle-free shards with the prescribed offsets, dtypes, episode-local body indices, and frame-0 poses. Optional constructor arrays preserve exact replay and are ignored by the provided reader. [generate_dataset.py](generate_dataset.py) streams at most 1,000 episodes into each shard, logs attempts and accepted metrics, and records settings in `meta.json`. Existing output directories are protected against overwriting. Generation uses CPU without importing PyTorch.
+Implementation: [rigid_data.py](rigid_sim/rigid_data.py) preserves the assignment's `Episode`, `read_shard`, `RigidBodyDataset`, and `collate` code unchanged. [shard_io.py](rigid_sim/shard_io.py) writes compressed, pickle-free shards with the prescribed offsets, dtypes, episode-local body indices, and frame-0 poses. Optional constructor arrays preserve exact replay and are ignored by the provided reader. [generate_dataset.py](rigid_sim/dataset_generation.py) streams at most 1,000 episodes into each shard, logs attempts and accepted metrics, and records settings in `meta.json`. Existing output directories are protected against overwriting. Generation uses CPU without importing PyTorch.
 
 Reproduce validation and the bounded benchmark using the existing environment (PowerShell, project root; no additional installations):
 
 ```powershell
-& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest -v test_parameters test_scene_templates test_particles test_simulation test_quality_checks test_data
-& 'D:\conda-envs\cp4281-as1\python.exe' -B benchmark_1_7.py
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest -v tests.test_parameters tests.test_scene_templates tests.test_particles tests.test_simulation tests.test_quality_checks tests.test_data
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.benchmarks.benchmark_1_7
 ```
 
 The benchmark always uses 1,000/50/50 train/val/test episodes, seed 4281, and never starts formal generation. It keeps temporary files on D:. Its default output already exists; to rerun, select a fresh directory with `--root outputs/section_1_7/benchmark_rerun --report outputs/section_1_7/report_rerun.json`.
@@ -334,15 +355,23 @@ export TMPDIR="$HOME/cp4281-as4/.tmp"
 "$HOME/cp4281-as4/.venv/bin/python" -c "import numpy, pyb2d3; from importlib.metadata import version; print(numpy.__version__, version('pyb2d3'))"
 ```
 
-Source transfer completed and verified by the user's directory listing: `outputs/section_1_7/cluster_source.zip` contains the nine generator modules, the provided reader, five CPU test modules, and a README snapshot; no environments, caches, or data. Use the same SSH alias as the working login so its connection settings are preserved. Upload from local PowerShell, then extract on the cluster:
+The completed formal run used the earlier flat source bundle in `~/cp4281-as4/src/`. The reorganized code is local; the commands below prepare a fresh `~/cp4281-as4/repo/` checkout while reusing the existing cluster environment and data paths. The old flat archive remains available as `outputs/section_1_7/cluster_source.zip`.
+
+Build the current source-only archive with its SHA-256 manifest. It includes packages, tests, batch scripts, report Markdown and assignment text, excluding environments, data, caches and generated figures. Use the same SSH alias as the working login:
 
 ```powershell
-scp "D:\NUS CS\Y3 S1\CP4281\assignments\as4\outputs\section_1_7\cluster_source.zip" soc-cluster:/home/h/hongshan/cp4281-as4/
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.package_cluster
+```
+
+Upload from local PowerShell, then extract on the cluster (current structured bundle has not been uploaded automatically):
+
+```powershell
+scp "D:\NUS CS\Y3 S1\CP4281\assignments\as4\outputs\section_1_7\cluster_source_structured.zip" soc-cluster:/home/h/hongshan/cp4281-as4/
 ```
 
 ```bash
-"$HOME/cp4281-as4/.venv/bin/python" -m zipfile -e "$HOME/cp4281-as4/cluster_source.zip" "$HOME/cp4281-as4/src"
-cd "$HOME/cp4281-as4/src"
+"$HOME/cp4281-as4/.venv/bin/python" -m zipfile -e "$HOME/cp4281-as4/cluster_source_structured.zip" "$HOME/cp4281-as4/repo"
+cd "$HOME/cp4281-as4/repo"
 ls
 ```
 
@@ -351,7 +380,7 @@ Compute-node validation completed: the user reported all 44 tests passed in 7.53
 ```bash
 export TMPDIR="$HOME/cp4281-as4/.tmp"
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
-srun --partition=normal --ntasks=1 --cpus-per-task=1 --mem=1G --time=00:10:00 --chdir="$HOME/cp4281-as4/src" "$HOME/cp4281-as4/.venv/bin/python" -B -m unittest -v test_parameters test_scene_templates test_particles test_simulation test_quality_checks
+srun --partition=normal --ntasks=1 --cpus-per-task=1 --mem=1G --time=00:10:00 --chdir="$HOME/cp4281-as4/repo" "$HOME/cp4281-as4/.venv/bin/python" -B -m unittest -v tests.test_parameters tests.test_scene_templates tests.test_particles tests.test_simulation tests.test_quality_checks
 ```
 
 Cluster CPU benchmark completed successfully (user-supplied output): 1,000/50/50 train/val/test episodes, seed 4281. No PyTorch or psutil is required. Keep the terminal connected during this short interactive job. Output roots must be fresh; the generator refuses to overwrite an existing nonempty directory.
@@ -361,7 +390,7 @@ mkdir -p "$HOME/cp4281-as4/logs"
 export TMPDIR="$HOME/cp4281-as4/.tmp"
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 set -o pipefail
-srun --partition=normal --ntasks=1 --cpus-per-task=1 --mem=1G --time=00:20:00 --chdir="$HOME/cp4281-as4/src" "$HOME/cp4281-as4/.venv/bin/python" -u -B generate_dataset.py --root "$HOME/cp4281-as4/benchmarks/run_01" --train 1000 --val 50 --test 50 --seed 4281 --purpose benchmark 2>&1 | tee "$HOME/cp4281-as4/logs/benchmark_01.log"
+srun --partition=normal --ntasks=1 --cpus-per-task=1 --mem=1G --time=00:20:00 --chdir="$HOME/cp4281-as4/repo" "$HOME/cp4281-as4/.venv/bin/python" -u -B -m scripts.generate_dataset --root "$HOME/cp4281-as4/benchmarks/run_01" --train 1000 --val 50 --test 50 --seed 4281 --purpose benchmark 2>&1 | tee "$HOME/cp4281-as4/logs/benchmark_01.log"
 ```
 
 Inspect completion metadata and measure disk allocation (user reported `du -sh` as `5.4M`):
@@ -382,19 +411,19 @@ du -sh "$HOME/cp4281-as4/benchmarks/run_01"
 
 The measured single-process rate projects to approximately **4.17 hours (4 h 10 min)** for 100,000 episodes, excluding Slurm queue time. The rounded `du` measurement projects to approximately **491 MiB (515 MB)** of allocated disk space, including dataset logs and metadata; this is a rough estimate rather than an exact byte count. This excludes the Python environment, source files, the external Slurm/console log, and future training outputs. These are benchmark-based estimates, not completed dataset measurements. PyTorch loading will be checked separately before training.
 
-Formal generation completed: [generate_full.sbatch](generate_full.sbatch) requests one CPU core, 1 GiB RAM, and 8 hours in `long`, exceeding the measured 4.17-hour estimate. It generated exactly 90,000/5,000/5,000 episodes with seed 4281 into `~/cp4281-as4/data/rigid_v1/` (90/5/5 shards plus metadata and generation logs). The batch log records the host, Python/package versions, and source hashes. It does not install packages or start training.
+Formal generation completed with the earlier flat-layout batch script, using one CPU core, 1 GiB RAM and 8 hours in `long`. It generated exactly 90,000/5,000/5,000 episodes with seed 4281 into `~/cp4281-as4/data/rigid_v1/` (90/5/5 shards plus metadata and generation logs). [generate_full.sbatch](cluster/generate_full.sbatch) now targets the structured checkout with the same resources and generation settings. The batch log records host, Python/package versions and source hashes. No new formal run is needed; the existing nonempty dataset root is protected against overwrite.
 
 Upload the batch script from local PowerShell:
 
 ```powershell
-scp "D:\NUS CS\Y3 S1\CP4281\assignments\as4\generate_full.sbatch" soc-cluster:/home/h/hongshan/cp4281-as4/src/
+scp "D:\NUS CS\Y3 S1\CP4281\assignments\as4\cluster\generate_full.sbatch" soc-cluster:/home/h/hongshan/cp4281-as4/repo/cluster/
 ```
 
 Submit once from the cluster (create the log directory before submitting):
 
 ```bash
 mkdir -p "$HOME/cp4281-as4/logs"
-sbatch "$HOME/cp4281-as4/src/generate_full.sbatch"
+sbatch "$HOME/cp4281-as4/repo/cluster/generate_full.sbatch"
 squeue -u "$USER"
 ```
 
@@ -442,8 +471,8 @@ scp soc-cluster:/home/h/hongshan/cp4281-as4/data/rigid_v1/meta.json "D:\NUS CS\Y
 Metadata retrieval and analysis completed. Reproduce the verified statistics and composition plot locally:
 
 ```powershell
-& 'D:\conda-envs\cp4281-as1\python.exe' -B report_statistics.py --meta outputs/section_1_8/cluster_meta.json --output outputs/section_1_8 --plot
-& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest -v test_report_statistics
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.reporting.report_statistics --meta outputs/section_1_8/cluster_meta.json --output outputs/section_1_8 --plot
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest -v tests.test_report_statistics
 ```
 
 Artifacts: [statistics tables](outputs/section_1_8/dataset_statistics.md), [machine-readable statistics](outputs/section_1_8/dataset_statistics.json), and [composition figure](outputs/section_1_8/dataset_composition.png) ([PDF](outputs/section_1_8/dataset_composition.pdf)). Metadata count/attempt invariants passed. Seven new audit tests passed, covering corrupt trajectories, invalid offsets/frame zero, inconsistent counts, output protection, and unchanged dataset files. The read-only collector also passed on all three local benchmark shards (1,100 episodes); this is not verification of the formal cluster shards.
@@ -457,19 +486,19 @@ Verified full-dataset results (100,000 episodes; 270,257 dynamic objects):
 - Attempts: **101,878 total, 101,205 simulated, 673 layout rejections, 1,205 QA rejections**. All rejections are **1.8434% of all attempts**; QA rejections are **1.1907% of simulated attempts**.
 - Exclusive primary QA rejections: hinge gap **1,077 (1.06418%)**, pin drift **114 (0.11264%)**, penetration **14 (0.01383%)**, invalid/speed/bounds **0**; percentages use simulated attempts. All detected reasons at the first failing frame include **122** pin-drift triggers: eight overlap a higher-priority reason. Do not add overlapping trigger counts as exclusive failures.
 
-Formal-shard readability and parameter aggregation passed. [collect_data_statistics.py](collect_data_statistics.py) reads one shard at a time using NumPy, checks all compressed arrays, schema, episode-local indices, finite trajectories, initial poses, coordinate bounds, saved QA thresholds, and composition against metadata. It does not rerun physics or verify particle-anchor membership. It emits histogram counts/ranges instead of transferring trajectories; float32 rounding and histogram underflow/overflow are retained explicitly. Box-lever histograms combine both pinned-lever branches because the special-branch flag is not stored.
+Formal-shard readability and parameter aggregation passed. [collect_data_statistics.py](scripts/reporting/collect_data_statistics.py) reads one shard at a time using NumPy, checks all compressed arrays, schema, episode-local indices, finite trajectories, initial poses, coordinate bounds, saved QA thresholds, and composition against metadata. It does not rerun physics or verify particle-anchor membership. It emits histogram counts/ranges instead of transferring trajectories; float32 rounding and histogram underflow/overflow are retained explicitly. Box-lever histograms combine both pinned-lever branches because the special-branch flag is not stored.
 
 Upload the collector from local PowerShell:
 
 ```powershell
-scp "D:\NUS CS\Y3 S1\CP4281\assignments\as4\collect_data_statistics.py" soc-cluster:/home/h/hongshan/cp4281-as4/src/
+scp "D:\NUS CS\Y3 S1\CP4281\assignments\as4\scripts\reporting\collect_data_statistics.py" soc-cluster:/home/h/hongshan/cp4281-as4/repo/scripts/reporting/
 ```
 
 Reproduce the completed read-only audit on the cluster (keep SSH connected):
 
 ```bash
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
-srun --partition=normal --ntasks=1 --cpus-per-task=1 --mem=1G --time=00:20:00 --chdir="$HOME/cp4281-as4/src" "$HOME/cp4281-as4/.venv/bin/python" -u -B collect_data_statistics.py --root "$HOME/cp4281-as4/data/rigid_v1" --output "$HOME/cp4281-as4/reports/part1_histograms.json"
+srun --partition=normal --ntasks=1 --cpus-per-task=1 --mem=1G --time=00:20:00 --chdir="$HOME/cp4281-as4/repo" "$HOME/cp4281-as4/.venv/bin/python" -u -B -m scripts.reporting.collect_data_statistics --root "$HOME/cp4281-as4/data/rigid_v1" --output "$HOME/cp4281-as4/reports/part1_histograms.json"
 ```
 
 Only after a successful `PASS`, download the compact statistics in local PowerShell:
@@ -483,18 +512,18 @@ The collector refuses existing output reports and writes outside the dataset; us
 Reproduce the Markdown draft, PNG figures, and complete observed-range table using the existing local environment:
 
 ```powershell
-& 'D:\conda-envs\cp4281-as1\python.exe' -B build_part1_report.py
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.reporting.build_part1_report
 ```
 
-Review artifact: [report_part1.md](report_part1.md). Figures: [shapes/materials](outputs/section_1_8/parameters_shapes_materials.png), [initial states](outputs/section_1_8/parameters_initial_states.png), and [template parameters 1](outputs/section_1_8/parameters_templates_1.png) / [2](outputs/section_1_8/parameters_templates_2.png). Detailed [observed parameter coverage](outputs/section_1_8/parameter_coverage.md) is also available as `parameter_coverage.csv`. The report builder verifies source hashes and histogram accounting before writing; all four figures were visually inspected. It produces Markdown and PNG only and installs nothing.
+Review artifact: [report.md](reports/part1/report.md). Figures: [shapes/materials](outputs/section_1_8/parameters_shapes_materials.png), [initial states](outputs/section_1_8/parameters_initial_states.png), and [template parameters 1](outputs/section_1_8/parameters_templates_1.png) / [2](outputs/section_1_8/parameters_templates_2.png). Detailed [observed parameter coverage](outputs/section_1_8/parameter_coverage.md) is also available as `parameter_coverage.csv`. The report builder verifies source hashes and histogram accounting before writing; all four figures were visually inspected. It produces Markdown and PNG only and installs nothing.
 
-Report prose is maintained in [report_part1_template.md](report_part1_template.md); the builder fills its tables and observed values from the verified statistics. The readability revision uses natural English for sampling rules, separate display equations for particle counts and mass constraints, and tables for dense numerical results. Humanizer editing removes stiff or repetitive phrasing while preserving technical requirements. No PDF is produced at this review stage.
+Report prose is maintained in [template.md](reports/part1/template.md); the builder fills its tables and observed values from the verified statistics. The readability revision uses natural English for sampling rules, separate display equations for particle counts and mass constraints, and tables for dense numerical results. Humanizer editing removes stiff or repetitive phrasing while preserving technical requirements. No PDF is produced at this review stage.
 
 Additional formal results for the report: zero restitution **30.0481%** of dynamic objects; maximum mass ratio **49.98138**; saved maximum hinge gap/pin drift/penetration **19.9735/19.9554/19.5804 mm**; maximum speed **17.4429 m/s**; mean rest fraction **36.4052%**. Observed radius/density ranges closely approach their proposal endpoints; conditional shape/placement/QA filtering explains departures from ideal proposal histograms.
 
 Markdown content review and final three-page formatting remain pending. Part 2 has not started.
 
-Report review: [requirement checklist](report_part1_requirements.md) maps the Part 1 requirements in 1.1–1.8 to the report. The content pass added explicit joint collision/default settings, the shapeless pin anchor, deterministic particle indexing, and per-split scene percentages. A separate language pass shortened repeated explanations and clarified sampling rules and statistical denominators. Both the report and its generator were updated. All required Part 1 content is recorded; the three-page limit still requires final layout after Markdown review.
+Report review: [requirement checklist](reports/part1/requirements_check.md) maps the Part 1 requirements in 1.1–1.8 to the report. The content pass added explicit joint collision/default settings, the shapeless pin anchor, deterministic particle indexing, and per-split scene percentages. A separate language pass shortened repeated explanations and clarified sampling rules and statistical denominators. Both the report and its generator were updated. All required Part 1 content is recorded; the three-page limit still requires final layout after Markdown review.
 
 ## Part 2 · Learned simulator (60 points)
 
