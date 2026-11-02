@@ -25,9 +25,9 @@ Scope: Part 1, sections 1.1-1.8 of `assignment.md`. Part 2 has its own report an
 | 1.6: retained maxima and all-bodies-at-rest fraction | Sections 1 and 2 | Covered |
 | Reproducibility: seed, split codes, episode index and attempt | Section 1, RNG paragraph | Split codes and reserved attempt made explicit |
 | 1.8: split percentages and scene-type percentages | Section 2, split totals and per-split scene table | Per-split scene percentages added |
-| 1.8: percentage of episodes with 1, 2, 3 and 4 objects | Section 2, composition paragraph | Covered |
+| 1.8: percentage of episodes with 1, 2, 3 and 4 objects | Section 2, object-count table | Covered |
 | 1.8: percentage with hinges and with pins | Section 2, composition paragraph | Covered; categories may overlap |
-| 1.8: circle/box/triangle percentages | Section 2, composition paragraph | Covered; denominator is dynamic objects |
+| 1.8: circle/box/triangle percentages | Section 2, shape table | Covered; denominator is dynamic objects |
 | 1.8: rejection percentages for every reason in 1.6 | Section 2, six-row QA table | Covered; zero-count reasons included |
 | 1.8: distributions, ranges and empirical parameter histograms | Section 3, both sampling tables and Figures 1-4 | Covered |
 | 1.8: enough implementation detail for reproduction | Sections 1 and 3 | Checked against generator source |
@@ -46,5 +46,8 @@ The retained box-lever histograms combine both lever branches. The report states
 - Checked numbers against the downloaded formal metadata and histogram audit, not small pilot audits.
 - Kept all four figure links and the detailed range-table link intact.
 - Updated `build_part1_report.py` together with the report so regeneration preserves the revisions.
+- Replaced sampling shorthand with natural English. The only two display-math blocks give particle counts and moment constraints, with symbols explained beside them.
+- Split the particle discussion into sampling, ordering and mass fitting; moved dense numerical results into labelled tables.
+- Kept editable prose in `report_part1_template.md`, with measured values filled by the report builder.
 
 The remaining work is the user's content review and, when requested, a final layout within three pages. No PDF was created in this review.

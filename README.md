@@ -488,6 +488,8 @@ Reproduce the Markdown draft, PNG figures, and complete observed-range table usi
 
 Review artifact: [report_part1.md](report_part1.md). Figures: [shapes/materials](outputs/section_1_8/parameters_shapes_materials.png), [initial states](outputs/section_1_8/parameters_initial_states.png), and [template parameters 1](outputs/section_1_8/parameters_templates_1.png) / [2](outputs/section_1_8/parameters_templates_2.png). Detailed [observed parameter coverage](outputs/section_1_8/parameter_coverage.md) is also available as `parameter_coverage.csv`. The report builder verifies source hashes and histogram accounting before writing; all four figures were visually inspected. It produces Markdown and PNG only and installs nothing.
 
+Report prose is maintained in [report_part1_template.md](report_part1_template.md); the builder fills its tables and observed values from the verified statistics. The readability revision uses natural English for sampling rules, separate display equations for particle counts and mass constraints, and tables for dense numerical results. Humanizer editing removes stiff or repetitive phrasing while preserving technical requirements. No PDF is produced at this review stage.
+
 Additional formal results for the report: zero restitution **30.0481%** of dynamic objects; maximum mass ratio **49.98138**; saved maximum hinge gap/pin drift/penetration **19.9735/19.9554/19.5804 mm**; maximum speed **17.4429 m/s**; mean rest fraction **36.4052%**. Observed radius/density ranges closely approach their proposal endpoints; conditional shape/placement/QA filtering explains departures from ideal proposal histograms.
 
 Markdown content review and final three-page formatting remain pending. Part 2 has not started.
