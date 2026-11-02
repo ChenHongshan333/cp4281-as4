@@ -4,7 +4,7 @@
 
 Project log following the structure of [assignment.md](assignment.md). As work progresses, record verified reproduction commands, artifact paths, and results needed for the reports in the relevant sections.
 
-Status: sections 1.1–1.7 implemented and verified locally. Section 1.7 generated only 1,100 benchmark episodes; formal generation of 100,000 episodes is paused at the user's request. Model training has not started. Continue to subsequent sections only when the user requests the next step.
+Status: sections 1.1–1.7 implemented and verified locally. The cluster passed 44 generator tests and generated the formal 100,000-episode dataset. User-supplied Slurm output, metadata counts, and shard counts confirm successful completion; reading every formal shard remains unverified. Model training has not started. Continue to subsequent sections only when the user requests the next step.
 
 ## The idea: rigid bodies as particles
 
@@ -20,7 +20,7 @@ Use SI units, upward y, and gravity `(0, -10)`. Poses are centre-of-mass `(x, y,
 
 Target: 100,000 episodes, split into 90,000/5,000/5,000 for train/val/test. Record 300 frames per episode, store 1,000 episodes per `.npz` shard, and save settings in `meta.json`.
 
-The generator and shard reader/writer are implemented; benchmark commands and results are recorded in 1.7. The formal dataset has not been generated. The global seed and each episode's split, index, and attempt are recorded for reproducibility.
+The formal dataset is stored on the cluster at `~/cp4281-as4/data/rigid_v1/`; reproduction commands, benchmark results, and full-run results are recorded in 1.7. The global seed and each episode's split, index, and attempt are recorded for reproducibility.
 
 ### 1.1 The physical system
 
@@ -320,13 +320,165 @@ Loading used CPU, one PyTorch thread, and `num_workers=0`; files were just writt
 
 Linear estimates for 100,000 episodes on this machine with one generator process: **4.70 hours**, approximately **469 MB of shards + 45 MB of logs/metadata = 514 MB (0.479 GiB)**. D: had 37.03 GB free after the benchmark. These estimates depend on scene mix and machine load. The 90,000 training trajectories alone would occupy about 0.812 GiB when decompressed; rough extrapolation of Dataset and shuffled-sampler memory adds about 2.60 GiB above the PyTorch baseline, before any model. Loading the full training set has not been tested.
 
-Stopped after benchmarking as requested. Formal dataset generation and section 1.8 have not started.
+The local run stopped after benchmarking as requested. Formal generation was subsequently completed on the cluster; results are recorded below. Section 1.8 has not started.
+
+Cluster preflight (user-supplied output): NUS SoC `xlogin2`, Linux, home `/home/h/hongshan`, system Python 3.12.3 and NumPy 1.26.4. Conda is not on PATH. Slurm lists CPU partitions `normal` (3-hour limit) and `long` (3-day limit). `quota -s` reported no limited resources used; the shared filesystem's free space is not a personal allocation.
+
+Cluster environment setup completed and verified by the user: `~/cp4281-as4/.venv` reuses system NumPy 1.26.4 and adds only `pyb2d3==0.11.1`. PyTorch and psutil have not been installed; the generator needs neither. Reproduce on the cluster:
+
+```bash
+mkdir -p "$HOME/cp4281-as4/.tmp"
+python3 -m venv --system-site-packages "$HOME/cp4281-as4/.venv"
+export TMPDIR="$HOME/cp4281-as4/.tmp"
+"$HOME/cp4281-as4/.venv/bin/python" -m pip install --disable-pip-version-check --no-cache-dir --no-deps --only-binary=:all: pyb2d3==0.11.1
+"$HOME/cp4281-as4/.venv/bin/python" -c "import numpy, pyb2d3; from importlib.metadata import version; print(numpy.__version__, version('pyb2d3'))"
+```
+
+Source transfer completed and verified by the user's directory listing: `outputs/section_1_7/cluster_source.zip` contains the nine generator modules, the provided reader, five CPU test modules, and a README snapshot; no environments, caches, or data. Use the same SSH alias as the working login so its connection settings are preserved. Upload from local PowerShell, then extract on the cluster:
+
+```powershell
+scp "D:\NUS CS\Y3 S1\CP4281\assignments\as4\outputs\section_1_7\cluster_source.zip" soc-cluster:/home/h/hongshan/cp4281-as4/
+```
+
+```bash
+"$HOME/cp4281-as4/.venv/bin/python" -m zipfile -e "$HOME/cp4281-as4/cluster_source.zip" "$HOME/cp4281-as4/src"
+cd "$HOME/cp4281-as4/src"
+ls
+```
+
+Compute-node validation completed: the user reported all 44 tests passed in 7.534 s. The command uses no PyTorch and generates no dataset:
+
+```bash
+export TMPDIR="$HOME/cp4281-as4/.tmp"
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+srun --partition=normal --ntasks=1 --cpus-per-task=1 --mem=1G --time=00:10:00 --chdir="$HOME/cp4281-as4/src" "$HOME/cp4281-as4/.venv/bin/python" -B -m unittest -v test_parameters test_scene_templates test_particles test_simulation test_quality_checks
+```
+
+Cluster CPU benchmark completed successfully (user-supplied output): 1,000/50/50 train/val/test episodes, seed 4281. No PyTorch or psutil is required. Keep the terminal connected during this short interactive job. Output roots must be fresh; the generator refuses to overwrite an existing nonempty directory.
+
+```bash
+mkdir -p "$HOME/cp4281-as4/logs"
+export TMPDIR="$HOME/cp4281-as4/.tmp"
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+set -o pipefail
+srun --partition=normal --ntasks=1 --cpus-per-task=1 --mem=1G --time=00:20:00 --chdir="$HOME/cp4281-as4/src" "$HOME/cp4281-as4/.venv/bin/python" -u -B generate_dataset.py --root "$HOME/cp4281-as4/benchmarks/run_01" --train 1000 --val 50 --test 50 --seed 4281 --purpose benchmark 2>&1 | tee "$HOME/cp4281-as4/logs/benchmark_01.log"
+```
+
+Inspect completion metadata and measure disk allocation (user reported `du -sh` as `5.4M`):
+
+```bash
+"$HOME/cp4281-as4/.venv/bin/python" -c "import json; from pathlib import Path; m=json.loads((Path.home()/'cp4281-as4/benchmarks/run_01/meta.json').read_text()); print('status:',m['status']); print('episodes:',m['generated_counts']); print('seconds:',round(m['timings']['total_s'],2))"
+du -sh "$HOME/cp4281-as4/benchmarks/run_01"
+```
+
+| Cluster benchmark result (one CPU core) | Measured value |
+|---|---:|
+| Accepted train / val / test episodes | 1,000 / 50 / 50 |
+| Total elapsed / seconds per accepted episode | 165.102 s / 0.15009 s |
+| Simulation and QA / packing / compressed writing | 164.391 / 0.211 / 0.363 s |
+| Total attempts / placement rejections / QA rejections | 1,116 / 6 / 10 |
+| QA rejection rate among simulated attempts | 0.9009% (all hinge gap) |
+| Benchmark dataset disk allocation, including its logs and metadata | 5.4 MiB (`du -sh`, rounded) |
+
+The measured single-process rate projects to approximately **4.17 hours (4 h 10 min)** for 100,000 episodes, excluding Slurm queue time. The rounded `du` measurement projects to approximately **491 MiB (515 MB)** of allocated disk space, including dataset logs and metadata; this is a rough estimate rather than an exact byte count. This excludes the Python environment, source files, the external Slurm/console log, and future training outputs. These are benchmark-based estimates, not completed dataset measurements. PyTorch loading will be checked separately before training.
+
+Formal generation completed: [generate_full.sbatch](generate_full.sbatch) requests one CPU core, 1 GiB RAM, and 8 hours in `long`, exceeding the measured 4.17-hour estimate. It generated exactly 90,000/5,000/5,000 episodes with seed 4281 into `~/cp4281-as4/data/rigid_v1/` (90/5/5 shards plus metadata and generation logs). The batch log records the host, Python/package versions, and source hashes. It does not install packages or start training.
+
+Upload the batch script from local PowerShell:
+
+```powershell
+scp "D:\NUS CS\Y3 S1\CP4281\assignments\as4\generate_full.sbatch" soc-cluster:/home/h/hongshan/cp4281-as4/src/
+```
+
+Submit once from the cluster (create the log directory before submitting):
+
+```bash
+mkdir -p "$HOME/cp4281-as4/logs"
+sbatch "$HOME/cp4281-as4/src/generate_full.sbatch"
+squeue -u "$USER"
+```
+
+After `sbatch` returns a job ID, execution is independent of the SSH session. The merged stdout/stderr log is `~/cp4281-as4/logs/generate_<JOB_ID>.log`; inspect it with `tail -n 20`. `PD` means pending and `R` means running. Current generation has no resume support: nonempty output roots are rejected, and the batch script disables automatic requeue. Preserve any failed output for inspection instead of deleting it or resubmitting blindly. Completion must be verified from job status and `meta.json`, rather than queue disappearance alone.
+
+Read-only completion checks passed (user-supplied output). Slurm reported `COMPLETED` with exit code `0:0`, metadata status was `complete`, episode counts were 90,000/5,000/5,000, and shard counts were 90/5/5. These checks do not replace later verification that every shard can be read.
+
+```bash
+sacct -u "$USER" --starttime=2026-11-01 --name=as4-data --format=JobID,JobName,State,ExitCode,Elapsed
+"$HOME/cp4281-as4/.venv/bin/python" - <<'PY'
+import json
+from pathlib import Path
+root = Path.home() / 'cp4281-as4/data/rigid_v1'
+meta = json.loads((root / 'meta.json').read_text())
+print('status:', meta['status'])
+print('episodes:', meta['generated_counts'])
+print('shards:', {s: len(list((root / s).glob('shard_*.npz'))) for s in ('train', 'val', 'test')})
+print('seconds:', meta.get('timings', {}).get('total_s'))
+PY
+du -sh "$HOME/cp4281-as4/data/rigid_v1"
+```
+
+| Formal dataset result | Verified value from user output |
+|---|---:|
+| Slurm job ID / state / exit code | 1056483 / COMPLETED / 0:0 |
+| Slurm elapsed time | 04:10:57 |
+| Generator total elapsed time | 15,056.483 s (4 h 10 min 56.483 s) |
+| Metadata status | complete |
+| Train / val / test episodes | 90,000 / 5,000 / 5,000 |
+| Train / val / test shards | 90 / 5 / 5 (100 total) |
+| Dataset directory disk allocation | 478 MiB (`du -sh`: `478M`, rounded) |
+
+The full-run duration and disk allocation replace the benchmark estimates for reporting. Full-run composition and QA rejection rates have now been analyzed in 1.8; parameter histograms still require the formal-shard audit below. Benchmark percentages must not be presented as final dataset statistics. The dataset remains on the cluster. No neural-network training has started.
 
 ### 1.8 What to submit
 
-Submit a report of at most three pages covering generation methods, dataset percentages, parameter distributions, and histograms. Part 1 requires no code or dataset submission.
+Status: in progress. Submit only a report of at most three pages; no code or dataset submission is required for Part 1. Cover implementation steps 1.1–1.6, full-dataset composition and rejection percentages, and sampling distributions/ranges with histograms for all parameters in 1.2 and 1.3.
 
-Report and figure paths: pending.
+First collect the formal dataset's metadata in local PowerShell (destination directory already prepared on D:):
+
+```powershell
+scp soc-cluster:/home/h/hongshan/cp4281-as4/data/rigid_v1/meta.json "D:\NUS CS\Y3 S1\CP4281\assignments\as4\outputs\section_1_8\cluster_meta.json"
+```
+
+Metadata retrieval and analysis completed. Reproduce the verified statistics and composition plot locally:
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B report_statistics.py --meta outputs/section_1_8/cluster_meta.json --output outputs/section_1_8 --plot
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest -v test_report_statistics
+```
+
+Artifacts: [statistics tables](outputs/section_1_8/dataset_statistics.md), [machine-readable statistics](outputs/section_1_8/dataset_statistics.json), and [composition figure](outputs/section_1_8/dataset_composition.png) ([PDF](outputs/section_1_8/dataset_composition.pdf)). Metadata count/attempt invariants passed. Seven new audit tests passed, covering corrupt trajectories, invalid offsets/frame zero, inconsistent counts, output protection, and unchanged dataset files. The read-only collector also passed on all three local benchmark shards (1,100 episodes); this is not verification of the formal cluster shards.
+
+Verified full-dataset results (100,000 episodes; 270,257 dynamic objects):
+
+- Scene percentages, `drop/stack/chain/articulated/pinned/ramp/collide`: **14.396/14.550/14.321/14.147/14.067/14.249/14.270%**.
+- Episodes with 1/2/3/4 dynamic objects: **11.997/31.250/31.252/25.501%**.
+- Dynamic circles/boxes/triangles: **28.3112/43.4620/28.2268%**. Static arena and ramp bodies are excluded; stack and lever overrides explain the higher box fraction.
+- Episodes with hinges/pins: **24.809/28.388%**. These categories overlap.
+- Attempts: **101,878 total, 101,205 simulated, 673 layout rejections, 1,205 QA rejections**. All rejections are **1.8434% of all attempts**; QA rejections are **1.1907% of simulated attempts**.
+- Exclusive primary QA rejections: hinge gap **1,077 (1.06418%)**, pin drift **114 (0.11264%)**, penetration **14 (0.01383%)**, invalid/speed/bounds **0**; percentages use simulated attempts. All detected reasons at the first failing frame include **122** pin-drift triggers: eight overlap a higher-priority reason. Do not add overlapping trigger counts as exclusive failures.
+
+Parameter histograms and formal-shard readability remain pending. [collect_data_statistics.py](collect_data_statistics.py) reads one shard at a time using NumPy, checks all compressed arrays, schema, episode-local indices, finite trajectories, initial poses, coordinate bounds, saved QA thresholds, and composition against metadata. It does not rerun physics or verify particle-anchor membership. It emits histogram counts/ranges instead of transferring trajectories; float32 rounding and histogram underflow/overflow are retained explicitly. Box-lever histograms combine both pinned-lever branches because the special-branch flag is not stored.
+
+Upload the collector from local PowerShell:
+
+```powershell
+scp "D:\NUS CS\Y3 S1\CP4281\assignments\as4\collect_data_statistics.py" soc-cluster:/home/h/hongshan/cp4281-as4/src/
+```
+
+Run the read-only audit on the cluster (pending user execution; keep SSH connected):
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+srun --partition=normal --ntasks=1 --cpus-per-task=1 --mem=1G --time=00:20:00 --chdir="$HOME/cp4281-as4/src" "$HOME/cp4281-as4/.venv/bin/python" -u -B collect_data_statistics.py --root "$HOME/cp4281-as4/data/rigid_v1" --output "$HOME/cp4281-as4/reports/part1_histograms.json"
+```
+
+Only after a successful `PASS`, download the compact statistics in local PowerShell:
+
+```powershell
+scp soc-cluster:/home/h/hongshan/cp4281-as4/reports/part1_histograms.json "D:\NUS CS\Y3 S1\CP4281\assignments\as4\outputs\section_1_8\cluster_histograms.json"
+```
+
+The collector refuses existing output reports and writes outside the dataset; use a fresh report filename for a repeat audit. Final parameter figures and the three-page report remain pending these results. Part 2 has not started.
 
 ## Part 2 · Learned simulator (60 points)
 
