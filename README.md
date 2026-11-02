@@ -4,7 +4,7 @@
 
 Project log following the structure of [assignment.md](assignment.md). As work progresses, record verified reproduction commands, artifact paths, and results needed for the reports in the relevant sections.
 
-Status: sections 1.1–1.7 implemented and verified locally. The cluster passed 44 generator tests and generated the formal 100,000-episode dataset. User-supplied Slurm output, metadata counts, and shard counts confirm successful completion; reading every formal shard remains unverified. Model training has not started. Continue to subsequent sections only when the user requests the next step.
+Status: sections 1.1–1.7 implemented and verified locally. The cluster passed 44 generator tests and generated the formal 100,000-episode dataset; all 100 shards passed the read-only audit. Section 1.8 has an English Markdown report draft and formal-data figures ready for review. Model training has not started. Continue to subsequent sections only when the user requests the next step.
 
 ## The idea: rigid bodies as particles
 
@@ -320,7 +320,7 @@ Loading used CPU, one PyTorch thread, and `num_workers=0`; files were just writt
 
 Linear estimates for 100,000 episodes on this machine with one generator process: **4.70 hours**, approximately **469 MB of shards + 45 MB of logs/metadata = 514 MB (0.479 GiB)**. D: had 37.03 GB free after the benchmark. These estimates depend on scene mix and machine load. The 90,000 training trajectories alone would occupy about 0.812 GiB when decompressed; rough extrapolation of Dataset and shuffled-sampler memory adds about 2.60 GiB above the PyTorch baseline, before any model. Loading the full training set has not been tested.
 
-The local run stopped after benchmarking as requested. Formal generation was subsequently completed on the cluster; results are recorded below. Section 1.8 has not started.
+The local run stopped after benchmarking as requested. Formal generation was subsequently completed on the cluster; results are recorded below. The report draft and formal-shard audit are recorded in 1.8.
 
 Cluster preflight (user-supplied output): NUS SoC `xlogin2`, Linux, home `/home/h/hongshan`, system Python 3.12.3 and NumPy 1.26.4. Conda is not on PATH. Slurm lists CPU partitions `normal` (3-hour limit) and `long` (3-day limit). `quota -s` reported no limited resources used; the shared filesystem's free space is not a personal allocation.
 
@@ -431,7 +431,7 @@ The full-run duration and disk allocation replace the benchmark estimates for re
 
 ### 1.8 What to submit
 
-Status: in progress. Submit only a report of at most three pages; no code or dataset submission is required for Part 1. Cover implementation steps 1.1–1.6, full-dataset composition and rejection percentages, and sampling distributions/ranges with histograms for all parameters in 1.2 and 1.3.
+Status: English Markdown draft ready for content review. Submit only a report of at most three pages; no code or dataset submission is required for Part 1. Cover implementation steps 1.1–1.6, full-dataset composition and rejection percentages, and sampling distributions/ranges with histograms for all parameters in 1.2 and 1.3. The user requested Markdown before PDF; final page layout remains pending.
 
 First collect the formal dataset's metadata in local PowerShell (destination directory already prepared on D:):
 
@@ -457,7 +457,7 @@ Verified full-dataset results (100,000 episodes; 270,257 dynamic objects):
 - Attempts: **101,878 total, 101,205 simulated, 673 layout rejections, 1,205 QA rejections**. All rejections are **1.8434% of all attempts**; QA rejections are **1.1907% of simulated attempts**.
 - Exclusive primary QA rejections: hinge gap **1,077 (1.06418%)**, pin drift **114 (0.11264%)**, penetration **14 (0.01383%)**, invalid/speed/bounds **0**; percentages use simulated attempts. All detected reasons at the first failing frame include **122** pin-drift triggers: eight overlap a higher-priority reason. Do not add overlapping trigger counts as exclusive failures.
 
-Parameter histograms and formal-shard readability remain pending. [collect_data_statistics.py](collect_data_statistics.py) reads one shard at a time using NumPy, checks all compressed arrays, schema, episode-local indices, finite trajectories, initial poses, coordinate bounds, saved QA thresholds, and composition against metadata. It does not rerun physics or verify particle-anchor membership. It emits histogram counts/ranges instead of transferring trajectories; float32 rounding and histogram underflow/overflow are retained explicitly. Box-lever histograms combine both pinned-lever branches because the special-branch flag is not stored.
+Formal-shard readability and parameter aggregation passed. [collect_data_statistics.py](collect_data_statistics.py) reads one shard at a time using NumPy, checks all compressed arrays, schema, episode-local indices, finite trajectories, initial poses, coordinate bounds, saved QA thresholds, and composition against metadata. It does not rerun physics or verify particle-anchor membership. It emits histogram counts/ranges instead of transferring trajectories; float32 rounding and histogram underflow/overflow are retained explicitly. Box-lever histograms combine both pinned-lever branches because the special-branch flag is not stored.
 
 Upload the collector from local PowerShell:
 
@@ -465,7 +465,7 @@ Upload the collector from local PowerShell:
 scp "D:\NUS CS\Y3 S1\CP4281\assignments\as4\collect_data_statistics.py" soc-cluster:/home/h/hongshan/cp4281-as4/src/
 ```
 
-Run the read-only audit on the cluster (pending user execution; keep SSH connected):
+Reproduce the completed read-only audit on the cluster (keep SSH connected):
 
 ```bash
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
@@ -478,7 +478,21 @@ Only after a successful `PASS`, download the compact statistics in local PowerSh
 scp soc-cluster:/home/h/hongshan/cp4281-as4/reports/part1_histograms.json "D:\NUS CS\Y3 S1\CP4281\assignments\as4\outputs\section_1_8\cluster_histograms.json"
 ```
 
-The collector refuses existing output reports and writes outside the dataset; use a fresh report filename for a repeat audit. Final parameter figures and the three-page report remain pending these results. Part 2 has not started.
+The collector refuses existing output reports and writes outside the dataset; use a fresh report filename for a repeat audit. The downloaded audit checked **100 shards in 10.827 s**. Its metadata SHA-256 and all per-split statistics match the downloaded `cluster_meta.json`. All **100 histogram series** account for every sample, with **zero underflow/overflow values**.
+
+Reproduce the Markdown draft, PNG figures, and complete observed-range table using the existing local environment:
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B build_part1_report.py
+```
+
+Review artifact: [report_part1.md](report_part1.md). Figures: [shapes/materials](outputs/section_1_8/parameters_shapes_materials.png), [initial states](outputs/section_1_8/parameters_initial_states.png), and [template parameters 1](outputs/section_1_8/parameters_templates_1.png) / [2](outputs/section_1_8/parameters_templates_2.png). Detailed [observed parameter coverage](outputs/section_1_8/parameter_coverage.md) is also available as `parameter_coverage.csv`. The report builder verifies source hashes and histogram accounting before writing; all four figures were visually inspected. It produces Markdown and PNG only and installs nothing.
+
+Additional formal results for the report: zero restitution **30.0481%** of dynamic objects; maximum mass ratio **49.98138**; saved maximum hinge gap/pin drift/penetration **19.9735/19.9554/19.5804 mm**; maximum speed **17.4429 m/s**; mean rest fraction **36.4052%**. Observed radius/density ranges closely approach their proposal endpoints; conditional shape/placement/QA filtering explains departures from ideal proposal histograms.
+
+Markdown content review and final three-page formatting remain pending. Part 2 has not started.
+
+Report review: [requirement checklist](report_part1_requirements.md) maps the Part 1 requirements in 1.1–1.8 to the report. The content pass added explicit joint collision/default settings, the shapeless pin anchor, deterministic particle indexing, and per-split scene percentages. A separate language pass shortened repeated explanations and clarified sampling rules and statistical denominators. Both the report and its generator were updated. All required Part 1 content is recorded; the three-page limit still requires final layout after Markdown review.
 
 ## Part 2 · Learned simulator (60 points)
 
