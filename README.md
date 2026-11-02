@@ -11,6 +11,7 @@ Repository layout:
 | Directory | Contents |
 |---|---|
 | `rigid_sim/` | Reusable physics, scene/particle generation, QA, shard I/O and the unchanged assignment reader. |
+| `submission/` | Portable inference interface, provisional reference network and runtime requirements; trained weights pending. |
 | `scripts/` | Module entry points; `audits/`, `benchmarks/` and `reporting/` group their respective tools. |
 | `tests/` | All unit and integration tests. |
 | `cluster/` | Slurm batch scripts. |
@@ -523,21 +524,56 @@ Report prose is maintained in [template.md](reports/part1/template.md); the buil
 
 Additional formal results for the report: zero restitution **30.0481%** of dynamic objects; maximum mass ratio **49.98138**; saved maximum hinge gap/pin drift/penetration **19.9735/19.9554/19.5804 mm**; maximum speed **17.4429 m/s**; mean rest fraction **36.4052%**. Observed radius/density ranges closely approach their proposal endpoints; conditional shape/placement/QA filtering explains departures from ideal proposal histograms.
 
-Markdown content review and final three-page formatting remain pending. Part 2 has not started.
+Markdown content review and final three-page formatting remain pending. Part 2 interface progress is recorded below.
 
 Report review: [requirement checklist](reports/part1/requirements_check.md) maps the Part 1 requirements in 1.1–1.8 to the report. The content pass added explicit joint collision/default settings, the shapeless pin anchor, deterministic particle indexing, and per-split scene percentages. A separate language pass shortened repeated explanations and clarified sampling rules and statistical denominators. Both the report and its generator were updated. All required Part 1 content is recorded; the three-page limit still requires final layout after Markdown review.
 
 ## Part 2 · Learned simulator (60 points)
 
-TODO: choose 1–10 history frames, train a next-frame pose predictor, and validate autoregressive rollouts.
+The section 2.1 interface scaffold is implemented and checked locally. Final model/history selection, training and scored autoregressive rollouts remain pending.
 
 Model design, training commands, configuration, random seeds, and weight paths: pending.
 
 ### 2.1 Interface
 
-TODO: implement `Simulator` in `submission/predict.py`, declare `history`, and return a `(B, 4, 3)` pose tensor from `step(batch)`.
+Status: interface implementation and local checks complete; trained weights and final model/history selection remain pending. The earlier history-4 examples do not select the model's history.
 
-Interface validation commands: pending.
+[predict.py](submission/predict.py) defines `Simulator.history`, `__init__(weights_dir: str, device: str = "cuda")`, and `step(batch)`. Initialization loads `weights_dir/model.pt` once; missing weights raise an error. Both `submission.predict` and a direct `import predict` from the submission directory work without importing the generator or a physics engine.
+
+| Value | Contract |
+|---|---|
+| `history` | `(B, 4, H, 3)` float32 poses at frames `t-H+1` through `t`; each pose is COM x/y in metres and an unwrapped angle in radians. |
+| `mask` | `(B, 4)` bool; true for real dynamic objects, false for zero-filled padding. |
+| `scenes` | B Episodes containing geometry, materials, mass/inertia, static arena bodies, hinges and pins; `traj` is `None` during grading. |
+| Return | A finite `(B, 4, 3)` tensor of poses at frame `t+1`, on any device; padding outputs are ignored. |
+
+Dynamic rows follow `scene.dynamic`. Attachment body indices refer to the full Episode body arrays, including static bodies, and must be mapped to dynamic rows. Static geometry uses its stored pose; dynamic poses come from the supplied history. `step()` must work without `target` and must not require episode indices or frame numbers for prediction. Padding must be excluded from interactions and training losses.
+
+Calls can mix episodes and frame numbers. Only scene-description features may be cached; motion information must not persist across calls. Inference must use trained neural weights without calling a physics engine. Section 2.2 also limits grading to one 24 GB GPU and average step time below 1 second at batch size 256.
+
+[model.py](submission/model.py) provides a provisional 57,100-parameter scene MLP predicting increments added to the latest pose. Its inputs include current poses, history differences, shape/material/mass descriptors, static poses, and hinge/pin anchors mapped to dynamic slots. It does not read trajectories, QA, seeds, initial dynamic poses or initial velocities. This reference network establishes the interface and is not a final architecture choice.
+
+Provisional history is **2**, the minimum needed to estimate velocity from poses. `DEFAULT_HISTORY` in `submission/model.py` is the declaration source; checkpoint settings must match `Simulator.history`. Change it before training another history, then compare validation results before making the final choice. Checkpoints store format/model identifiers, configuration and a strict state dict; inference uses evaluation and inference modes.
+
+Reproduce locally from the project root (PowerShell, existing environment; no installation):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest -v tests.test_predict
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.audits.audit_2_1 --root outputs/section_1_7/benchmark_data --smoke
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest discover -s tests -t . -v
+```
+
+All **77 tests passed**, including 14 new interface tests covering weight-dependent predictions, continuous angles, batch sizes 1/256, padding isolation, full-body ID mapping, absent trajectories, unchanged inputs, interleaved calls, training gradients, history/checkpoint mismatch, and standalone imports. The unchanged assignment reader still passed its source-copy check.
+
+The existing 50-episode local benchmark validation shard covered all seven templates and 1–4 objects. The audit passed at batch sizes 1/7/256 with `traj=None`, mixed time windows, repeated calls, and three feedback steps. On local CPU with one PyTorch thread, five timed 256-scene calls averaged **0.0236 s**. This is an interface smoke measurement, not a GPU limit certification or an accuracy result. Report: [interface_check.json](outputs/section_2_1/interface_check.json).
+
+`--smoke` explicitly creates untrained test weights under `.tmp/` and deletes them afterward. No formal checkpoint is present in `submission/`; it is not ready for grading. For a future checkpoint, replace `--smoke` with `--weights-dir <directory>` and select `--device cuda` only after GPU preflight. No E1 or ER score is computed here. No formal data was regenerated and no training or dependency installation was performed. Runtime requirements list only NumPy and PyTorch; verified local versions are NumPy 1.26.4 and PyTorch 2.7.1+cu126. Cluster GPU/PyTorch availability remains unverified.
+
+The source packager now includes submission Python files and requirements, but excludes weights and data. Build a separate interface source bundle locally; this does not upload anything:
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.package_cluster --output outputs/section_2_1/cluster_source_interface.zip
+```
 
 ### 2.2 Rules
 
