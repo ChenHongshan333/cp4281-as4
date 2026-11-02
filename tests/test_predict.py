@@ -1,6 +1,7 @@
 """Contract tests for the submission, using explicitly untrained test weights."""
 
-from dataclasses import replace
+from dataclasses import asdict, replace
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -211,11 +212,34 @@ class PredictTests(unittest.TestCase):
             self.assertTrue((destination / name).is_file())
         self.assertEqual((destination / 'model.pt').read_bytes(),
                          (self.directory / 'model.pt').read_bytes())
-        code = ("import sys; sys.path.insert(0, sys.argv[1]); import predict; "
-                "s = predict.Simulator(sys.argv[2], device='cpu'); "
-                "assert not any(n.startswith(('rigid_sim', 'learned_sim', 'pyb2d3')) for n in sys.modules)")
+        scene_path = destination / 'test_scene.json'
+        scene_path.write_text(json.dumps(asdict(scene_fixture(2)),
+                                        default=lambda value: value.tolist()), encoding='utf-8')
+        code = '''
+import importlib.abc
+import json
+import sys
+from types import SimpleNamespace
+
+blocked = {'rigid_sim', 'learned_sim', 'pyb2d3', 'Box2D', 'pymunk', 'pybullet', 'mujoco'}
+class NoPhysics(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.split('.')[0] in blocked:
+            raise AssertionError('Forbidden inference import: ' + fullname)
+sys.meta_path.insert(0, NoPhysics())
+sys.path.insert(0, sys.argv[1])
+import predict
+import torch
+with open(sys.argv[3], encoding='utf-8') as handle:
+    scene = SimpleNamespace(**json.load(handle))
+s = predict.Simulator(sys.argv[2], device='cpu')
+result = s.step({'history': torch.zeros(1, 4, s.history, 3),
+                 'mask': torch.tensor([[True, True, False, False]]), 'scenes': [scene]})
+assert result.shape == (1, 4, 3) and torch.isfinite(result).all()
+assert not any(n.split('.')[0] in blocked for n in sys.modules)
+'''
         result = subprocess.run([sys.executable, '-I', '-B', '-c', code,
-                                 str(destination), str(destination)],
+                                 str(destination), str(destination), str(scene_path)],
                                 capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
 

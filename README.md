@@ -586,33 +586,162 @@ The cluster source packager includes `learned_sim/`, its requirements and the su
 
 ### 2.2 Rules
 
-Train only on data from our own generator. Inference must use the trained neural network, without calling a physics engine or retaining motion state across calls.
+Status: rules review and environment preflight complete. Local inference checks and cluster CUDA forward/backward passed. Training provenance and the final trained-model GPU memory/timing checks remain required before submission; this preflight does not certify a finished model.
 
-Actual dependencies, GPU memory usage, and average inference time for batches of 256 scenes: pending.
+| Assignment rule | Current evidence and remaining work |
+|---|---|
+| Prediction from a trained neural network | `step()` calls the loaded network. Existing smoke weights are untrained and temporary; formal training is still required. |
+| Non-learned processing allowed | Velocity/geometry calculations, particle conversion, rigid fitting, integration, and hinge/pin position correction are permitted around the network. |
+| No physics engine/simulator in `step()` | Inference sources use NumPy/PyTorch only. The isolated bundle test now executes `step()` while blocking project/generator and common physics-engine imports. |
+| Own generator data only | Use the existing formal `rigid_v1` data, with train/val/test kept separate. No training has occurred and no external training data is used. |
+| No hidden motion state | Each call reads its own batch; no motion cache is implemented. Interleaved-call and batch-order checks pass. Only scene-description features may be cached later. |
+| History 1–10 | Provisional history 2 is declared and checked against checkpoint settings. Final selection remains pending. |
+| One 24 GB GPU; mean step below 1 s for 256 scenes | CUDA forward/backward passed on one TITAN RTX. Final model memory/timing remain unmeasured; neither this tiny tensor check nor the local CPU smoke certifies the model limit. |
+| Runtime dependencies listed | `learned_sim/requirements.txt` lists NumPy and PyTorch and is copied into the submission. NumPy 1.26.4 and PyTorch 2.7.1+cu126 now work in the cluster venv; finalize reproducible version constraints with the trained model. |
+
+Local code verification (PowerShell, project root):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest -v tests.test_predict
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.audits.check_training_env --data-root outputs/section_1_7/benchmark_data
+```
+
+All 16 interface/packaging tests passed after strengthening the isolated inference check. The inventory confirmed local NumPy 1.26.4, PyTorch 2.7.1+cu126 and pyb2d3 0.11.1; inventory mode did not import PyTorch. The local benchmark counts remain 1,000/50/50 and are not the formal training dataset.
+
+[check_training_env.py](scripts/audits/check_training_env.py) uses only the standard library in inventory mode. It reports the current Python executable, installed package versions/locations, Slurm context, and optional metadata/shard counts without loading trajectories. It installs nothing. Optional `--gpu-smoke` performs a tiny CUDA tensor forward/backward check, without a simulator, optimizer or model training; use it only in a GPU allocation after choosing an environment. It does not certify model accuracy or the final GPU limits.
+
+First upload only the environment probe from **local PowerShell**, using the established SSH alias:
+
+```powershell
+scp "D:\NUS CS\Y3 S1\CP4281\assignments\as4\scripts\audits\check_training_env.py" soc-cluster:/home/h/hongshan/cp4281-as4/repo/scripts/audits/
+ssh soc-cluster
+```
+
+Then run discovery in the **cluster terminal**. These commands do not allocate a GPU, install packages or start training:
+
+```bash
+cd "$HOME/cp4281-as4/repo"
+export TMPDIR="$HOME/cp4281-as4/.tmp"
+mkdir -p "$TMPDIR"
+sinfo -o "%P %a %l %D %G"
+sacctmgr -n show assoc where user="$USER" format=Account,Partition,QOS
+if type module >/dev/null 2>&1; then
+  module -t avail 2>&1 | grep -Ei 'torch|cuda|python|conda' || true
+fi
+"$HOME/cp4281-as4/.venv/bin/python" -B -m scripts.audits.check_training_env --data-root "$HOME/cp4281-as4/data/rigid_v1"
+```
+
+Cluster inventory received from the user: login host `xlogin1`, existing venv Python 3.12.3, system NumPy 1.26.4, pyb2d3 0.11.1, and **no PyTorch**. Formal metadata remains complete at 90,000/5,000/5,000 episodes and 90/5/5 shards. `sinfo` lists `gpu` (3 hours) and `gpu-long` (3 days), with H200/H100/A100 and `nv` GRES entries. These are configured resources, not proof of idle capacity or account access. Association output shows account `allusers`, no partition-specific entry, and QOS `normal`; the QOS name does not restrict the association to the CPU partition named `normal`. The module filter produced no output, so no reusable module has been identified. Shared-filesystem free space is not personal quota.
+
+Completed allocation probe, in the **cluster terminal**: request one GPU for at most three minutes, waiting at most 30 seconds for allocation. It prints driver/GPU details and tests the compute node's system Python for existing CUDA-capable PyTorch. It installs nothing and runs no model training:
+
+```bash
+cd "$HOME/cp4281-as4/repo"
+export TMPDIR="$HOME/cp4281-as4/.tmp"
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+srun --partition=gpu --account=allusers --qos=normal \
+  --nodes=1 --ntasks=1 --cpus-per-task=1 --gres=gpu:1 \
+  --mem=2G --time=00:03:00 --immediate=30 \
+  --chdir="$HOME/cp4281-as4/repo" bash -c '
+hostname
+nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
+command -v python python3 conda mamba || true
+python3 -B -m scripts.audits.check_training_env --gpu-smoke
+'
+```
+
+User-supplied first-probe result: job **1060671** was allocated successfully on **xgpf11**, using account `allusers`, QOS `normal` and partition `gpu`. The GPU was a **Tesla T4**, with **15,360 MiB (15 GiB)** visible memory and driver **580.178.04**; `CUDA_VISIBLE_DEVICES=0`. System Python `/usr/bin/python3` is 3.12.3 with NumPy 1.26.4, but no PyTorch. No `conda` or `mamba` executable was reported. The final `ModuleNotFoundError: No module named 'torch'` explains exit code 1: allocation and driver query succeeded, while the Python CUDA test could not run. The later venv probe below verifies PyTorch CUDA execution.
+
+Dependency installation completed in `~/cp4281-as4/.venv`: **torch 2.7.1+cu126**, matching the locally tested version, plus its CUDA runtime and Python dependencies. The [official PyTorch instructions](https://pytorch.org/get-started/previous-versions/) list this build, and the [official wheel index](https://download.pytorch.org/whl/cu126/torch/) includes CPython 3.12 Linux x86-64. No torchvision, torchaudio, system driver or separate toolkit was installed by this command. The earlier budget was 5–7 GB additional installed files and 10 GB installation headroom; the user's actual `du -sh` result is **4.0 GiB for the entire venv** (rounded), which replaces the installed-size estimate. Temporary files use `~/cp4281-as4/.tmp` and pip caching is disabled. The existing NumPy and generator environment are reused; no local C: installation is involved.
+
+The installation log confirms torch 2.7.1+cu126, Triton 3.3.1, SymPy 1.14.0 and mpmath 1.3.0. Pip retained the old SymPy/mpmath packages under `/usr/lib/python3/dist-packages` because they are outside the venv, and installed the required versions inside the venv. The `Can't uninstall` messages are followed by a successful installation, not an installation failure.
+
+Completed installation commands, retained for reproduction (**cluster login terminal**; no need to reinstall):
+
+```bash
+quota -s
+export TMPDIR="$HOME/cp4281-as4/.tmp"
+mkdir -p "$TMPDIR"
+"$HOME/cp4281-as4/.venv/bin/python" -m pip install \
+  --disable-pip-version-check --no-cache-dir --only-binary=:all: \
+  torch==2.7.1 --index-url https://download.pytorch.org/whl/cu126
+du -sh "$HOME/cp4281-as4/.venv"
+```
+
+Completed CUDA check using the existing venv in a fresh short GPU allocation (**cluster terminal**):
+
+```bash
+cd "$HOME/cp4281-as4/repo"
+export TMPDIR="$HOME/cp4281-as4/.tmp"
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+srun --partition=gpu --account=allusers --qos=normal \
+  --nodes=1 --ntasks=1 --cpus-per-task=1 --gres=gpu:1 \
+  --mem=2G --time=00:03:00 --immediate=30 \
+  --chdir="$HOME/cp4281-as4/repo" \
+  "$HOME/cp4281-as4/.venv/bin/python" -B -m scripts.audits.check_training_env \
+  --data-root "$HOME/cp4281-as4/data/rigid_v1" --gpu-smoke
+```
+
+User-supplied CUDA result: **PASS** for a small forward/backward tensor calculation. No optimizer or model training was run.
+
+| Verified cluster result | Value |
+|---|---|
+| Slurm job / node / partition | 1060753 / xgpe1 / gpu |
+| Python executable | `~/cp4281-as4/.venv/bin/python` |
+| Python / NumPy / PyTorch | 3.12.3 / 1.26.4 / 2.7.1+cu126 |
+| CUDA runtime | 12.6 |
+| Visible GPUs / device used | 1 / cuda:0 |
+| GPU / reported capacity | NVIDIA TITAN RTX / 23.459 GiB |
+| Probe peak allocated / reserved | 16.313 / 22.0 MiB (PyTorch allocator only) |
+| Formal data metadata / shards | complete, 90,000/5,000/5,000 episodes, 90/5/5 shards |
+
+The `torch_imported=false` field records inventory state before the GPU test imports PyTorch; the later `gpu_smoke` block confirms CUDA execution. The allocator figures describe only this tiny hardware probe and exclude memory outside PyTorch's allocator. They are not model-training or batch-256 inference memory measurements. Generic `--gres=gpu:1` allocated different GPU types across the two probes; future timing reports must record the actual device.
+
+Prefer an existing compatible GPU/PyTorch environment; discuss installation location, purpose and expected disk use before adding dependencies. Final batch-256 memory/timing checks must be repeated with the trained submission before hand-in, within the assignment's single-24-GB-GPU budget even if the cluster device is larger.
 
 ### 2.3 Metrics
 
-Evaluation commands, test-set version, and evaluation random seeds: pending.
+Status: metric implementation, evaluation entry point and local diagnostic checks complete. Trained-model E1/ER on the formal test split remain pending; no model training or cluster evaluation was started in this section.
+
+[metrics.py](learned_sim/metrics.py) implements the assignment formulas; [evaluation.py](learned_sim/evaluation.py) handles true-history windows and autoregressive rollouts. [evaluate.py](scripts/evaluate.py) loads the unchanged assignment Dataset, evaluates a supplied checkpoint, and writes scores plus reproducibility records. Evaluation helpers are development code and are not copied into the inference submission.
+
+Reproduce the analytic tests and bounded local diagnostic (**PowerShell**, project root, existing environment):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest -v tests.test_metrics
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.evaluate --root outputs/section_1_7/benchmark_data --split val --baseline --windows 2000 --seed 4281 --batch-size 64 --output outputs/section_2_3/baseline_check --plot
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest discover -s tests -t . -v
+```
+
+Choose a fresh output directory for a repeat run: existing reports and outputs inside the dataset root are refused. All **92 tests passed**, including 13 new metric/protocol tests. The metric suite also passed after adding explicit checks of sampled true-history slices, isolated history storage and malformed predictions. Tests cover known translations/rotations/full turns, equal object weighting, zero-baseline windows, history-independent sampling, a one-frame model's two-frame baseline, median-of-episode-means aggregation, all 290 feedback steps, and unchanged ground truth.
+
+The local diagnostic used the existing **50 benchmark validation episodes**, seed **4281**, **2,000** sampled one-frame windows and all **290** rollout steps per episode. Baseline-versus-baseline **E1 = 1.0**, as required; mean one-frame baseline error was **2.96598 mm**. Diagnostic baseline **ER = 498.3977%**: with no contact response, objects keep falling through the ground. ER is an unbounded distance ratio and may exceed 100%. These are untrained baseline checks, not neural-model results or formal test scores.
+
+Artifacts in `outputs/section_2_3/baseline_check/`: [scores.json](outputs/section_2_3/baseline_check/scores.json), `e1_windows.npz` (sample pairs and both error vectors), `rollout_errors.npz` (episode/frame errors and curves), [rollout_curve.csv](outputs/section_2_3/baseline_check/rollout_curve.csv), and the visually checked [rollout_error.png](outputs/section_2_3/baseline_check/rollout_error.png). Scores record seed, history, versions, split, dataset metadata/shard hashes, source hashes, and checkpoint hash when supplied. Baseline runs are explicitly labelled `diagnostic_baseline_UNTRAINED`; reduced window/episode runs are labelled partial.
+
+For later checkpoint evaluation, replace `--baseline` with `--weights-dir` pointing to the chosen checkpoint directory. Use `--split test`, the default **20,000** windows and no episode limit for the final own-test results. Select `--device cuda` only inside a Slurm GPU allocation. The optional `--plot` needs Matplotlib; omit it on the cluster to write all numeric scores and curves using the existing NumPy/PyTorch environment. No new dependencies were installed.
+
+The current source-only cluster archive is `outputs/section_2_3/cluster_source_metrics.zip`, built locally with `python -B -m scripts.package_cluster --output outputs/section_2_3/cluster_source_metrics.zip`. It includes the new evaluator/tests, excludes weights/data, and has not been uploaded.
 
 #### Error of one object
 
-Compute mean corresponding-particle distance between predicted and true poses using the prescribed particles, then average equally over dynamic objects.
+Use all boundary and interior positions from the existing deterministic Part 1 particle sampler. Transform corresponding particles at the predicted and true poses, average Euclidean distances per body, then average equally over dynamic bodies. No particle-mass weighting, size normalization or padding contribution is used. Metric calculations and reductions use float64; full-turn angle differences have zero geometric error up to roundoff.
 
 #### The baseline
 
-Extrapolate the previous two poses with gravity, using the same evaluation windows as the model.
+Extrapolate the previous two true poses with gravity `(0, -10)` and `dt=1/60`, using the assignment's `g*dt^2` term for translation and constant angular motion. Always read those two true frames in the evaluator, even when the model sees only one history frame. The standalone baseline predictor is a diagnostic and is not packaged as a submission.
 
 #### One-frame error E1 (a ratio, no unit)
 
-Compute the ratio of total model error to total baseline error, rather than averaging per-window ratios. Own test-split result: pending measurement.
+Compute the ratio of total model error to total baseline error, including resting objects and windows with zero baseline error. An all-zero denominator is reported as undefined, without adding an arbitrary epsilon. Draw 20,000 `(episode,t)` pairs uniformly with `t=9..298`. Our reproducible local protocol uses independent draws with replacement, seed 4281 and saved pairs; it does not claim to reproduce the hidden grader's unknown random seed. Pair selection is independent of model history. Own trained-model test result: pending.
 
 #### Rollout error ER (% of the arena width)
 
-Roll out frames 10–299, divide each episode's mean error by 8 m, and take the median. Own test-split result and error-over-time plot path: pending measurement.
+Initialize with the model's history immediately before frame 10 and make 290 autoregressive predictions through frame 299. Average scene error over time for each episode, divide by the 8 m arena width and multiply by 100; ER is the median of these episode percentages. Per-frame mean/median curves are saved separately and must not be substituted for the median of episode time means. Curve times use seconds from episode frame 0. Own trained-model test result and final report curve: pending.
 
 #### What the grader passes to `step()`
 
-TODO: verify single-step inputs with true history and rollout inputs progressively replaced by predictions; support `scene.traj = None`.
+The evaluator passes only `history`, `mask` and scene copies with `traj=None`. History/mask tensors are cloned so future target storage is not reachable through the history view. E1 uses only true input frames; rollout shifts in predictions after every call, without teacher forcing. Ground truth remains evaluator-side. Malformed or non-finite predictions abort evaluation instead of producing a partial score. History lengths 1–10 preserve the same scored frame range.
 
 ### 2.4 What to submit
 
