@@ -14,7 +14,8 @@ from learned_sim.predict import Simulator
 from rigid_sim.paths import PROJECT_ROOT
 
 SOURCE_DIR = PROJECT_ROOT / 'learned_sim'
-SOURCE_FILES = ('__init__.py', 'predict.py', 'model.py', 'requirements.txt')
+SOURCE_FILES = ('__init__.py', 'predict.py', 'model.py', 'contact_features.py',
+                'attachments.py', 'requirements.txt')
 
 
 def package(weights_dir, output):

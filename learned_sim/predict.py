@@ -6,9 +6,11 @@ import numpy as np
 import torch
 
 if __package__:
+    from .attachments import correct_attachments, validate_tolerance
     from .model import (CHECKPOINT_NAME, DEFAULT_HISTORY, FORMAT_VERSION,
                         ModelConfig, PoseMLP, encode_scene)
 else:  # The grader may put submission/ on sys.path and import predict directly.
+    from attachments import correct_attachments, validate_tolerance
     from model import (CHECKPOINT_NAME, DEFAULT_HISTORY, FORMAT_VERSION,
                        ModelConfig, PoseMLP, encode_scene)
 
@@ -25,6 +27,10 @@ class Simulator:
                 or checkpoint.get('model_type') != 'pose_mlp'):
             raise ValueError('Unsupported checkpoint format or model type.')
         config = ModelConfig(**checkpoint['config'])
+        self.position_correction = checkpoint.get('position_correction', 'none')
+        if self.position_correction not in ('none', 'attachments'):
+            raise ValueError('Unsupported position correction.')
+        self.attachment_tolerance_m = validate_tolerance(checkpoint.get('attachment_tolerance_m', 0.0))
         if config.history != self.history:
             raise ValueError(f'Checkpoint history {config.history} differs from Simulator.history {self.history}.')
         self.device = torch.device(device)
@@ -57,6 +63,8 @@ class Simulator:
             raise ValueError('Real-object history must be finite.')
         features = torch.from_numpy(np.stack([encode_scene(scene) for scene in scenes])).to(self.device)
         prediction = self.model(history, mask, features)
+        if self.position_correction == 'attachments':
+            prediction = correct_attachments(prediction, mask, scenes, self.attachment_tolerance_m)
         if not torch.isfinite(prediction).all():
             raise RuntimeError('Neural model returned non-finite poses.')
         return prediction

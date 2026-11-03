@@ -8,6 +8,7 @@ import argparse
 import csv
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import time
@@ -16,6 +17,7 @@ import numpy as np
 import torch
 
 from learned_sim.evaluation import DiagnosticBaseline, evaluate_one_frame, evaluate_rollout
+from learned_sim.diagnostics import RolloutDiagnostics
 from learned_sim.predict import Simulator
 from rigid_sim.paths import PROJECT_ROOT, TEMP_DIR
 from rigid_sim.rigid_data import RigidBodyDataset
@@ -54,12 +56,18 @@ def main():
     choice.add_argument('--weights-dir', type=Path)
     choice.add_argument('--baseline', action='store_true')
     parser.add_argument('--device', default='cpu')
+    parser.add_argument('--position-correction', choices=('none', 'attachments'),
+                        help='Development override; otherwise use the checkpoint setting (legacy: none).')
+    parser.add_argument('--attachment-tolerance-mm', type=float,
+                        help='Development override in mm; requires effective attachment correction. Legacy: 0.')
     parser.add_argument('--windows', type=int, default=20_000)
     parser.add_argument('--seed', type=int, default=4281)
     parser.add_argument('--batch-size', type=int, default=256)
     parser.add_argument('--max-episodes', type=int, help='Development only: evaluate a prefix of the split.')
     parser.add_argument('--output', type=Path, required=True, help='Fresh report directory outside the dataset.')
     parser.add_argument('--plot', action='store_true', help='Optional Matplotlib rollout-error PNG.')
+    parser.add_argument('--diagnostics', action='store_true',
+                        help='Group scores, measure failure traces, and save worst-per-scene trajectories.')
     args = parser.parse_args()
     if args.output.exists():
         parser.error(f'Output already exists; choose a fresh directory: {args.output}')
@@ -71,6 +79,11 @@ def main():
         parser.error('max-episodes must be positive.')
     if args.baseline and args.device != 'cpu':
         parser.error('The diagnostic baseline runs on CPU; omit --device.')
+    if args.baseline and args.position_correction is not None:
+        parser.error('Position correction overrides apply only to trained checkpoints.')
+    if args.attachment_tolerance_mm is not None:
+        if args.baseline or not math.isfinite(args.attachment_tolerance_mm) or args.attachment_tolerance_mm < 0:
+            parser.error('Attachment tolerance must be finite, nonnegative and used with trained weights.')
     if args.plot:
         from importlib.util import find_spec
         if find_spec('matplotlib') is None:
@@ -78,6 +91,12 @@ def main():
     torch.set_num_threads(1)
     started = time.perf_counter()
     predictor = DiagnosticBaseline() if args.baseline else Simulator(str(args.weights_dir), device=args.device)
+    if args.position_correction is not None:
+        predictor.position_correction = args.position_correction
+    if args.attachment_tolerance_mm is not None:
+        if predictor.position_correction != 'attachments':
+            parser.error('--attachment-tolerance-mm requires effective --position-correction attachments.')
+        predictor.attachment_tolerance_m = args.attachment_tolerance_mm / 1000
     window_data = RigidBodyDataset(args.root, args.split, history=predictor.history)
 
     def progress(label):
@@ -94,19 +113,33 @@ def main():
                                        progress=progress('E1'))
     episode_data = RigidBodyDataset(args.root, args.split, history=predictor.history,
                                    mode='episode', start=10)
+    diagnostics = RolloutDiagnostics() if args.diagnostics else None
     er, er_details = evaluate_rollout(predictor, episode_data, batch_size=args.batch_size,
-                                     max_episodes=args.max_episodes, progress=progress('ER'))
+                                     max_episodes=args.max_episodes, progress=progress('ER'),
+                                     observer=diagnostics.observe if diagnostics is not None else None)
     paths = sorted((args.root / args.split).glob('shard_*.npz'))
     metadata_path = args.root / 'meta.json'
-    source_files = ('learned_sim/metrics.py', 'learned_sim/evaluation.py',
-                    'learned_sim/predict.py', 'learned_sim/model.py', 'scripts/evaluate.py',
+    metadata = json.loads(metadata_path.read_text(encoding='utf-8')) if metadata_path.is_file() else {}
+    expected_count = metadata.get('generated_counts', {}).get(args.split)
+    source_files = ('learned_sim/metrics.py', 'learned_sim/evaluation.py', 'learned_sim/diagnostics.py',
+                    'learned_sim/predict.py', 'learned_sim/model.py', 'learned_sim/contact_features.py',
+                    'learned_sim/attachments.py',
+                    'scripts/evaluate.py',
                     'rigid_sim/rigid_data.py', 'rigid_sim/particles.py', 'rigid_sim/parameters.py')
     summary = {
         'status': 'complete', 'predictor': 'diagnostic_baseline_UNTRAINED' if args.baseline else 'checkpoint',
         'root': str(args.root.resolve()), 'split': args.split,
         'history': predictor.history, 'device': args.device, 'seed': args.seed,
+        'position_correction': getattr(predictor, 'position_correction', 'none'),
+        'position_correction_override': args.position_correction,
+        'attachment_tolerance_m': (getattr(predictor, 'attachment_tolerance_m', 0.0)
+                                   if getattr(predictor, 'position_correction', 'none') == 'attachments' else 0.0),
+        'attachment_tolerance_override_mm': args.attachment_tolerance_mm,
         'sampling': 'uniform independent (episode,t) draws with replacement, t=9..298',
-        'partial_evaluation': args.max_episodes is not None or args.windows != 20_000,
+        'dataset_episodes_loaded': len(window_data.episodes), 'metadata_split_episodes': expected_count,
+        'partial_evaluation': (args.max_episodes is not None or args.windows != 20_000
+                               or (expected_count is not None and expected_count != len(window_data.episodes))),
+        'diagnostics': args.diagnostics,
         'e1': e1, 'rollout': er,
         'curve_note': 'Curves aggregate per frame; ER is the median of per-episode time means.',
         'torch': torch.__version__, 'numpy': np.__version__,
@@ -120,6 +153,13 @@ def main():
     (args.output / 'scores.json').write_text(json.dumps(summary, indent=2) + '\n', encoding='utf-8')
     np.savez_compressed(args.output / 'e1_windows.npz', **e1_details)
     np.savez_compressed(args.output / 'rollout_errors.npz', **er_details)
+    if diagnostics is not None:
+        report = diagnostics.summarize(e1_details, episode_data.episodes)
+        (args.output / 'diagnostics.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+        (args.output / 'diagnostic_episodes.json').write_text(
+            json.dumps(diagnostics.rows, indent=2) + '\n', encoding='utf-8')
+        for kind, example in diagnostics.examples.items():
+            np.savez_compressed(args.output / f'example_{kind}.npz', **example)
     with (args.output / 'rollout_curve.csv').open('w', newline='', encoding='utf-8') as handle:
         writer = csv.writer(handle)
         writer.writerow(('frame', 'episode_time_s', 'mean_scene_error_m', 'median_scene_error_m'))
@@ -127,6 +167,9 @@ def main():
                              er_details['mean_error_m'], er_details['median_error_m']))
     if args.plot:
         plot_curve(er_details, args.output / 'rollout_error.png')
+        if diagnostics is not None:
+            from scripts.reporting.plot_diagnostics import build_plots
+            build_plots(args.output)
     print(json.dumps({'e1': e1['e1'], 'er_percent': er['er_percent'],
                       'predictor': summary['predictor'], 'output': str(args.output)}, indent=2))
 

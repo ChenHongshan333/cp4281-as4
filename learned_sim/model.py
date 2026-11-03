@@ -13,25 +13,35 @@ import numpy as np
 import torch
 from torch import nn
 
+if __package__:
+    from .attachments import validate_tolerance
+    from .contact_features import CONTACT_DIM, contact_features
+else:
+    from attachments import validate_tolerance
+    from contact_features import CONTACT_DIM, contact_features
+
 DEFAULT_HISTORY = 2  # Provisional; change here before training a different history.
 MAX_OBJECTS = 4
 MAX_STATIC = 4  # ground, two walls, optional ramp
 BODY_FEATURES = 22
 SCENE_FEATURES = 8 * BODY_FEATURES + 4 * 4 * 5 + 4 * 5
 CHECKPOINT_NAME = 'model.pt'
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 
 
 @dataclass(frozen=True)
 class ModelConfig:
     history: int = DEFAULT_HISTORY
     hidden_dim: int = 128
+    contact_mode: str = 'none'  # none preserves the original v2 model exactly
 
     def __post_init__(self):
         if type(self.history) is not int or not 1 <= self.history <= 10:
             raise ValueError('history must be an integer from 1 to 10.')
         if type(self.hidden_dim) is not int or self.hidden_dim < 1:
             raise ValueError('hidden_dim must be a positive integer.')
+        if self.contact_mode not in ('none', 'zeros', 'geometry'):
+            raise ValueError('contact_mode must be none, zeros or geometry.')
 
 
 def encode_scene(scene):
@@ -83,17 +93,20 @@ def encode_scene(scene):
 
 
 class PoseMLP(nn.Module):
-    """Reference scene MLP predicting pose increments for four dynamic slots.
+    """Reference scene MLP predicting motion corrections for four dynamic slots.
 
-    History is expressed as the latest pose plus preceding frame differences.
-    Angles remain unwrapped. All slots are visible to the scene network, and
-    absent slots are masked both before and after prediction.
+    Latest positions are scaled by 4 m and orientations use sin/cos. Frame
+    differences are scaled to comparable magnitudes. For H>=2, the network
+    corrects constant-motion plus gravity; H=1 uses the latest pose as its base.
+    Returned angles remain unwrapped. Padding is masked before/after prediction.
     """
 
     def __init__(self, config=ModelConfig()):
         super().__init__()
         self.config = config
-        inputs = MAX_OBJECTS * config.history * 3 + MAX_OBJECTS + SCENE_FEATURES
+        inputs = MAX_OBJECTS * (4 + (config.history - 1) * 3) + MAX_OBJECTS + SCENE_FEATURES
+        if config.contact_mode != 'none':
+            inputs += CONTACT_DIM
         self.network = nn.Sequential(
             nn.Linear(inputs, config.hidden_dim), nn.SiLU(),
             nn.Linear(config.hidden_dim, config.hidden_dim), nn.SiLU(),
@@ -103,17 +116,48 @@ class PoseMLP(nn.Module):
     def forward(self, history, mask, scene_features):
         history = torch.where(mask[:, :, None, None], history, 0.0)
         latest = history[:, :, -1]
-        motion = torch.cat((latest[:, :, None], torch.diff(history, dim=2)), dim=2)
-        features = torch.cat((motion.flatten(1), mask.to(history.dtype), scene_features), dim=1)
-        delta = self.network(features).reshape(-1, MAX_OBJECTS, 3)
-        return torch.where(mask[:, :, None], latest + delta, 0.0)
+        current = torch.cat((latest[:, :, :2] / 4, latest[:, :, 2:].sin(),
+                             latest[:, :, 2:].cos()), dim=-1)
+        current = torch.where(mask[:, :, None], current, 0.0)
+        differences = torch.diff(history, dim=2) / history.new_tensor([.02, .02, .05])
+        features = torch.cat((current.flatten(1), differences.flatten(1),
+                              mask.to(history.dtype), scene_features), dim=1)
+        if self.config.contact_mode != 'none':
+            extra = (contact_features(history, mask, scene_features).flatten(1)
+                     if self.config.contact_mode == 'geometry'
+                     else history.new_zeros((len(history), CONTACT_DIM)))
+            features = torch.cat((features, extra), dim=1)
+        correction = self.network(features).reshape(-1, MAX_OBJECTS, 3)
+        correction = correction * history.new_tensor([.01, .01, .05])
+        if self.config.history >= 2:
+            base = 2 * latest - history[:, :, -2]
+            base = base + history.new_tensor([0., -10 / 3600, 0.])
+        else:
+            base = latest
+        return torch.where(mask[:, :, None], base + correction, 0.0)
 
 
-def save_checkpoint(model, directory):
+def save_checkpoint(model, directory, training=None, *, position_correction='none', attachment_tolerance_m=0.0):
     """Store architecture settings and weights; the caller owns training."""
+    attachment_tolerance_m = validate_tolerance(attachment_tolerance_m)
+    if position_correction not in ('none', 'attachments'):
+        raise ValueError('Unsupported position correction.')
+    if position_correction == 'none' and attachment_tolerance_m != 0:
+        raise ValueError('Positive tolerance requires attachment correction.')
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / CHECKPOINT_NAME
-    torch.save({'format_version': FORMAT_VERSION, 'model_type': 'pose_mlp',
-                'config': asdict(model.config), 'state_dict': model.state_dict()}, path)
+    payload = {'format_version': FORMAT_VERSION, 'model_type': 'pose_mlp',
+               'config': asdict(model.config), 'state_dict': model.state_dict()}
+    if training is not None:
+        payload['training'] = training
+    if position_correction == 'attachments':
+        payload.update(position_correction=position_correction, attachment_tolerance_m=attachment_tolerance_m)
+    temporary = path.with_suffix('.pt.partial')
+    try:
+        torch.save(payload, temporary)
+        temporary.replace(path)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
     return path

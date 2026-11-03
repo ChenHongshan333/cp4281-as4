@@ -93,7 +93,8 @@ class PredictTests(unittest.TestCase):
         batch = batch_fixture()
         simulator = self.simulator()
         prediction = simulator.step(batch)
-        expected = batch['history'][:, :, -1] + torch.tensor([.01, -.02, .03])
+        expected = 2 * batch['history'][:, :, -1] - batch['history'][:, :, -2]
+        expected = expected + torch.tensor([.0001, -10 / 3600 - .0002, .0015])
         expected = torch.where(batch['mask'][:, :, None], expected, 0)
         torch.testing.assert_close(prediction, expected)
         self.assertFalse(prediction.requires_grad)
@@ -208,7 +209,8 @@ class PredictTests(unittest.TestCase):
     def test_submission_imports_without_project_or_physics_engine(self):
         destination = self.directory / 'portable' / 'submission'
         package_submission(self.directory, destination)
-        for name in ('__init__.py', 'predict.py', 'model.py', 'requirements.txt', 'model.pt'):
+        for name in ('__init__.py', 'predict.py', 'model.py', 'contact_features.py',
+                     'attachments.py', 'requirements.txt', 'model.pt'):
             self.assertTrue((destination / name).is_file())
         self.assertEqual((destination / 'model.pt').read_bytes(),
                          (self.directory / 'model.pt').read_bytes())
@@ -236,6 +238,11 @@ s = predict.Simulator(sys.argv[2], device='cpu')
 result = s.step({'history': torch.zeros(1, 4, s.history, 3),
                  'mask': torch.tensor([[True, True, False, False]]), 'scenes': [scene]})
 assert result.shape == (1, 4, 3) and torch.isfinite(result).all()
+s.position_correction = 'attachments'
+s.attachment_tolerance_m = .002
+corrected = s.step({'history': torch.zeros(1, 4, s.history, 3),
+                    'mask': torch.tensor([[True, True, False, False]]), 'scenes': [scene]})
+assert corrected.shape == result.shape and torch.isfinite(corrected).all()
 assert not any(n.split('.')[0] in blocked for n in sys.modules)
 '''
         result = subprocess.run([sys.executable, '-I', '-B', '-c', code,

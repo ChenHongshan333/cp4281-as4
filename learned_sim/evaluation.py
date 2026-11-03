@@ -92,7 +92,8 @@ def evaluate_one_frame(predictor, dataset, *, windows=20_000, seed=4281,
                     'baseline_errors_m': baseline_errors}
 
 
-def evaluate_rollout(predictor, dataset, *, batch_size=256, max_episodes=None, progress=None):
+def evaluate_rollout(predictor, dataset, *, batch_size=256, max_episodes=None, progress=None,
+                     observer=None):
     count = _validate(predictor, dataset, 'episode', batch_size, max_episodes)
     if dataset.start != START_FRAME:
         raise ValueError('Scored rollouts must start at frame 10.')
@@ -113,6 +114,9 @@ def evaluate_rollout(predictor, dataset, *, batch_size=256, max_episodes=None, p
             points = episode_particles(scene)
             errors[start + b] = scene_error(predictions[b, :len(points)],
                                              target[b, :len(points)], points)
+            if observer is not None:
+                observer(start + b, scene, predictions[b, :len(points)],
+                         target[b, :len(points)], errors[start + b])
         if progress is not None:
             progress(min(start + batch_size, count), count)
     scores = rollout_scores(errors)
