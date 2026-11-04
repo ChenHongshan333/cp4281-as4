@@ -1,6 +1,6 @@
 # Part 1 report requirement check
 
-Scope: Part 1, sections 1.1-1.8 of `../../assignment.md`. Part 2 has its own report and has not started.
+Scope: Part 1, sections 1.1-1.8 of `../../assignment.md`. The separate Part 2 submission readiness review is in `../part2/requirements_check.md`.
 
 ## Pass 1: required content
 

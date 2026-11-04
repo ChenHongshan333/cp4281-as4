@@ -4,7 +4,7 @@
 
 Project log following the structure of [assignment.md](assignment.md). As work progresses, record verified reproduction commands, artifact paths, and results needed for the reports in the relevant sections.
 
-Status: sections 1.1–1.7 implemented and verified locally. The cluster passed 44 generator tests and generated the formal 100,000-episode dataset; all 100 shards passed the read-only audit. Section 1.8 has an English Markdown report draft and formal-data figures ready for review. Part 2 interfaces, metrics and GPU environment are checked; local and cluster training smoke runs passed. Full-data training and final evaluation remain pending. Continue to subsequent sections only when the user requests the next step.
+Status: the formal 100,000-episode dataset is complete and all 100 shards passed audit. Part 1 has an English Markdown report draft and figures, with final three-page layout pending. Part 2 training, model selection, standalone/GPU interface checks and final own-test evaluation are complete: E1 0.32145235, ER 12.19372345%. The frozen step-26,000 model is in `submission/`; result figures and evidence are ready, but the English Part 2 report of at most four pages is not yet written. See [submission readiness review](reports/part2/requirements_check.md). Continue to subsequent sections only when the user requests the next step.
 
 Repository layout:
 
@@ -17,6 +17,7 @@ Repository layout:
 | `tests/` | All unit and integration tests. |
 | `cluster/` | Slurm batch scripts. |
 | `reports/part1/` | English report, editable prose template and requirement checklist. |
+| `reports/part2/` | Frozen selection, verified final scores, report figures and submission readiness checklist; report prose pending. |
 | `figures/` | Original assignment illustrations. |
 | `outputs/` | Generated figures, statistics and local benchmark data; ignored by Git. |
 | `.tmp/` | Temporary files and Matplotlib caches on the project drive; ignored by Git. |
@@ -31,7 +32,7 @@ Restructure validation: all 63 tests and 12 CLI help checks passed. Seven accept
 
 ## The idea: rigid bodies as particles
 
-Deterministic rigid-body particles and positive moment-matching masses are implemented in section 1.4. The neural model representation remains a Part 2 decision.
+Deterministic rigid-body particles and positive moment-matching masses are implemented in section 1.4. The frozen Part 2 model predicts rigid-body poses using an MLP with geometry features; particle positions define its training loss and evaluation metrics.
 
 ## Conventions
 
@@ -1529,6 +1530,8 @@ The evaluator passes only `history`, `mask` and scene copies with `traj=None`. H
 ### 2.4 What to submit
 
 Submit `submission/` containing `predict.py`, weights, and `requirements.txt`, plus a report of at most four pages covering the model, training, E1, ER, and rollout error curve.
+
+[Submission readiness review](reports/part2/requirements_check.md): required model files, experiment records, test results and figures are available. The remaining deliverables are the written/laid-out Part 2 report and the Part 1 report's final three-page layout. No further data generation or training is needed to produce these reports. Upload naming, archive rules and deadline are on the course page, not specified in `assignment.md`.
 
 The final step-26,000 bundle is frozen in root `submission/`, copied byte-for-byte from the audited GPU bundle. It contains `predict.py`, `model.py`, `contact_features.py`, `attachments.py`, `__init__.py`, `requirements.txt` and `model.pt`; the model has 90,380 parameters and history 2. Dependencies remain NumPy and PyTorch with the tested package constraints. The selection manifest is tracked separately at `reports/part2/final_selection.json` and is not required by inference. Dataset generation and training code are not copied into the bundle.
 
