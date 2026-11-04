@@ -4,7 +4,7 @@
 
 Project log following the structure of [assignment.md](assignment.md). As work progresses, record verified reproduction commands, artifact paths, and results needed for the reports in the relevant sections.
 
-Status: the formal 100,000-episode dataset is complete and all 100 shards passed audit. Part 1 has an English Markdown report draft and figures, with final three-page layout pending. Part 2 training, model selection, standalone/GPU interface checks and final own-test evaluation are complete: E1 0.32145235, ER 12.19372345%. The frozen step-26,000 model is in `submission/`; result figures and evidence are ready, but the English Part 2 report of at most four pages is not yet written. See [submission readiness review](reports/part2/requirements_check.md). Continue to subsequent sections only when the user requests the next step.
+Status: the formal 100,000-episode dataset is complete and all 100 shards passed audit. Part 1 has an English Markdown report draft and figures, with final three-page layout pending. Part 2 training, model selection, standalone/GPU interface checks and final own-test evaluation are complete: E1 0.32145235, ER 12.19372345%. The frozen step-26,000 model is in `submission/`. The [English Part 2 Markdown draft](reports/part2/report.md) now covers model design, training, own-test metrics, runtime and limitations, with two figures; final review and four-page layout remain pending. See [submission readiness review](reports/part2/requirements_check.md). Continue to subsequent sections only when the user requests the next step.
 
 Repository layout:
 
@@ -17,7 +17,7 @@ Repository layout:
 | `tests/` | All unit and integration tests. |
 | `cluster/` | Slurm batch scripts. |
 | `reports/part1/` | English report, editable prose template and requirement checklist. |
-| `reports/part2/` | Frozen selection, verified final scores, report figures and submission readiness checklist; report prose pending. |
+| `reports/part2/` | English report draft, frozen selection, verified final scores, report figures and submission readiness checklist. |
 | `figures/` | Original assignment illustrations. |
 | `outputs/` | Generated figures, statistics and local benchmark data; ignored by Git. |
 | `.tmp/` | Temporary files and Matplotlib caches on the project drive; ignored by Git. |
@@ -1386,7 +1386,7 @@ Prefer an existing compatible GPU/PyTorch environment; discuss installation loca
 
 ### 2.3 Metrics
 
-Status: metric implementation, frozen-model own-test evaluation and downloaded-result audit complete. Job 1072892's saved E1/ER arrays, grouped metrics and CSV curve were recomputed locally; weights, selection, archived sources and terminal log agree. Report figures are generated and visually checked. The final report remains pending.
+Status: metric implementation, frozen-model own-test evaluation and downloaded-result audit complete. Job 1072892's saved E1/ER arrays, grouped metrics and CSV curve were recomputed locally; weights, selection, archived sources and terminal log agree. Report figures are generated and visually checked. The English report draft is complete; final layout remains pending.
 
 **Frozen-model own-test evaluation: job 1072892 completed; original files verified.** Slurm reports `COMPLETED`, exit `0:0`, elapsed **3 min 31 s**, on xgpd1 / TITAN V. Recomputed final results are **E1 = 0.3214523522**, **ER = 12.19372345%**, with all 20,000 E1 windows and 5,000 rollouts completed. The weight and selection hashes match the pre-test freeze and local root submission. E1 is below 1/3 on our test split; this does not establish hidden-grader points. The five recorded test-shard hashes agree before/after evaluation; raw test shards were not downloaded or independently rehashed during local analysis. [final_selection.json](reports/part2/final_selection.json) records the step-26,000 weight SHA-256 `572d0e3fe478ace75a39be1a91628c76ec286bf7245149af9b178adc4a110b5f`, all seven bundle hashes and the evaluation protocol. Selection uses validation results and the completed interface check. The step-30,000 alternative is retained for provenance but will not be scored on test for model selection.
 
@@ -1531,7 +1531,7 @@ The evaluator passes only `history`, `mask` and scene copies with `traj=None`. H
 
 Submit `submission/` containing `predict.py`, weights, and `requirements.txt`, plus a report of at most four pages covering the model, training, E1, ER, and rollout error curve.
 
-[Submission readiness review](reports/part2/requirements_check.md): required model files, experiment records, test results and figures are available. The remaining deliverables are the written/laid-out Part 2 report and the Part 1 report's final three-page layout. No further data generation or training is needed to produce these reports. Upload naming, archive rules and deadline are on the course page, not specified in `assignment.md`.
+[Submission readiness review](reports/part2/requirements_check.md): required model files, experiment records, test results and figures are available. The [Part 2 report Markdown draft](reports/part2/report.md) is complete; final content review, four-page layout and the Part 1 report's final three-page layout remain. No further data generation or training is needed to finish these reports. Upload naming, archive rules and deadline are on the course page, not specified in `assignment.md`.
 
 The final step-26,000 bundle is frozen in root `submission/`, copied byte-for-byte from the audited GPU bundle. It contains `predict.py`, `model.py`, `contact_features.py`, `attachments.py`, `__init__.py`, `requirements.txt` and `model.pt`; the model has 90,380 parameters and history 2. Dependencies remain NumPy and PyTorch with the tested package constraints. The selection manifest is tracked separately at `reports/part2/final_selection.json` and is not required by inference. Dataset generation and training code are not copied into the bundle.
 
@@ -1541,7 +1541,7 @@ The one-time local freeze was executed before formal test access (**PowerShell**
 & 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.freeze_submission --interface-run outputs/part2_training/cluster_runs/interface_1069611
 ```
 
-Final own-test scores, original-result audit and rollout-error figures are complete. The English Part 2 report of at most four pages and final hand-in review remain pending. Do not rerun the freeze command over the existing submission; retain the original validated bundle and manifest.
+Final own-test scores, original-result audit and rollout-error figures are complete. [report.md](reports/part2/report.md) is the English Part 2 draft: about 1,400 words, three displayed equations, a validation-selection table, own-test results and two figures. Its model dimensions, hyperparameters, data scopes, rounded scores and figure links were checked against the recorded sources; the prose was reviewed with Humanizer. Final layout within four pages and hand-in review remain pending. No report PDF has been generated at this stage. Do not rerun the freeze command over the existing submission; retain the original validated bundle and manifest.
 
 ## Grading
 

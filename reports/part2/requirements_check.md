@@ -15,10 +15,10 @@ Reviewed against `assignment.md` sections 1.8, 2.1–2.4 and Grading. Scope is t
 | Neural inference, own-generator training, no physics engine or motion state | Runtime source, training manifests and isolated import/call-independence checks | Checked |
 | One GPU within 24 GB and mean step below 1 s for batch 256 | TITAN V; selected model means 0.030089 / 0.033859 s, allocator peak reserved 26 MiB, largest process-memory sample 404 MiB | Checked on measured allocation |
 | Runtime dependencies listed | `submission/requirements.txt`: NumPy and PyTorch; tested NumPy 1.26.4 and PyTorch 2.7.1+cu126 | Complete |
-| Part 2 report, at most 4 pages | No `reports/part2/report.md` or final report yet | Missing |
-| Model/features/history choice and training explanation in Part 2 report | Model code, 30,000-update logs, validation experiment records and selected step 26,000 | Evidence ready; prose missing |
-| Own-test E1 and ER in Part 2 report | Verified E1 0.3214523522, ER 12.19372345%, 20,000 windows and 5,000 rollouts | Results ready; report placement pending |
-| Rollout error against time in Part 2 report | `reports/part2/figures/rollout_error.png` and vector PDF; underlying CSV/arrays retained | Figure ready; report placement pending |
+| Part 2 report, at most 4 pages | English Markdown draft in `reports/part2/report.md`, about 1,400 words with two figures | Draft complete; final layout/page count pending |
+| Model/features/history choice and training explanation in Part 2 report | Report sections 1–2 describe the pose MLP, history 2, particle loss, training and selected step 26,000 | Covered |
+| Own-test E1 and ER in Part 2 report | Section 3: verified E1 0.3214523522, ER 12.19372345%, 20,000 windows and 5,000 rollouts | Covered |
+| Rollout error against time in Part 2 report | Section 3, Figure 1; PNG and vector PDF, underlying CSV/arrays retained | Covered |
 
 The particle-network pipeline in the assignment overview is a suggested starting point. Part 2 explicitly allows changing or replacing that representation. The report must accurately explain the implemented object-pose MLP, geometry features, particle loss/metrics and attachment correction; it must not describe an unimplemented particle message-passing network.
 
@@ -27,7 +27,7 @@ The particle-network pipeline in the assignment overview is a suggested starting
 - Part 1 source metadata and histogram records agree. All four figure links in its draft resolve. The Markdown draft has about 2,068 whitespace-separated words plus tables, formulas and figures; a three-page layout has not been verified.
 - Part 2 selection, final-result and figure hashes agree. All 30,000 training log records and the final test error arrays are available. No additional dataset generation or training is required for the required report content.
 - The own-test result is distinct from the hidden grader's E1 thresholds and ER ranking. Include limitations: accumulating rollout error and frequent floor penetration, despite stronger single-step performance.
-- Write the English Part 2 report, insert the existing curve, explain history 2 and model selection, and verify the four-page limit after export.
+- Review the English Part 2 Markdown draft, then verify the four-page limit after final layout/export. Equations, validation-versus-test scopes, rounded numbers and image paths were checked against the implementation and saved results; Markdown does not establish a page count.
 - Finish the Part 1 report layout within three pages. Part 1 requires only the report: its source code and dataset are not requested for submission.
 - Recheck final package/report consistency after layout. Keep frozen weights/settings unchanged while preparing this version.
 - The assignment text gives no specific upload filename, archive convention or submission deadline; it points to the course page. Those administrative instructions remain to be checked there. PDF is a practical export format for checking page counts, not an additional format requirement stated in this assignment text.
