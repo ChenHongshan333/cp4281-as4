@@ -18,11 +18,12 @@ from rigid_sim.paths import PROJECT_ROOT
 from scripts.evaluate import sha256
 
 
-def check(run_dir, data_root, source_archive=None):
+def check(run_dir, data_root, source_archive=None, evaluation_dir=None):
     run_dir, data_root = Path(run_dir), Path(data_root)
+    evaluation_dir = Path(evaluation_dir) if evaluation_dir is not None else run_dir / 'eval'
     run = json.loads((run_dir / 'run.json').read_text(encoding='utf-8'))
     summary = json.loads((run_dir / 'summary.json').read_text(encoding='utf-8'))
-    score = json.loads((run_dir / 'eval/scores.json').read_text(encoding='utf-8'))
+    score = json.loads((evaluation_dir / 'scores.json').read_text(encoding='utf-8'))
     records = [json.loads(line) for line in (run_dir / 'train_log.jsonl').read_text(encoding='utf-8').splitlines()]
     if summary['status'] != 'complete' or run['test_loaded'] or run['training_split'] != 'train' or run['validation_split'] != 'val':
         raise ValueError('Expected a complete train/val-only run.')
@@ -85,12 +86,13 @@ def check(run_dir, data_root, source_archive=None):
         stream.update(torch.randint(windows, (run['batch_size'],), generator=generator).numpy().tobytes())
     if stream.hexdigest() != summary['training_window_indices_sha256']:
         raise ValueError('Reconstructed training-index stream differs.')
-    with np.load(run_dir / 'eval/e1_windows.npz') as saved:
+    with np.load(evaluation_dir / 'e1_windows.npz') as saved:
         pairs = saved['windows']
         if not np.array_equal(pairs, sample_windows(score['e1']['episodes_available'], score['e1']['windows'], score['seed'])):
             raise ValueError('Saved validation pairs differ from the declared sample.')
         pair_hash = hashlib.sha256(pairs.tobytes()).hexdigest()
     result = {'status': 'PASS', 'run_dir': str(run_dir.resolve()), 'data_root': str(data_root.resolve()),
+              'evaluation_dir': str(evaluation_dir.resolve()),
               'host': run['host'], 'full_update_records': len(records), 'checkpoints': stages,
               'verified_local_shards': verified, 'unavailable_local_shards': missing,
               'source_hashes_match_current': True, 'source_archive_checked': source_archive is not None,
@@ -105,12 +107,13 @@ def main():
     parser.add_argument('--run-dir', required=True, type=Path)
     parser.add_argument('--data-root', required=True, type=Path)
     parser.add_argument('--source-archive', type=Path)
+    parser.add_argument('--evaluation-dir', type=Path, help='Evaluation location when it is outside the train run directory.')
     parser.add_argument('--output', required=True, type=Path)
     args = parser.parse_args()
     if args.output.exists() or args.output.resolve().is_relative_to(args.data_root.resolve()):
         parser.error('Use a fresh report file outside the dataset.')
     torch.set_num_threads(1)
-    result = check(args.run_dir, args.data_root, args.source_archive)
+    result = check(args.run_dir, args.data_root, args.source_archive, args.evaluation_dir)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2)+'\n', encoding='utf-8')
     print(json.dumps({'status': result['status'], 'host': result['host'],

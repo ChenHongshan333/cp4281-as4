@@ -13,7 +13,8 @@ def package(output):
     paths = [PROJECT_ROOT / name for name in ('README.md', 'assignment.md', '.gitignore', '.gitattributes')]
     for folder, pattern in [('rigid_sim', '*.py'), ('learned_sim', '*.py'),
                             ('learned_sim', 'requirements.txt'), ('scripts', '*.py'), ('tests', '*.py'),
-                            ('cluster', '*.sbatch'), ('reports/part1', '*.md')]:
+                            ('cluster', '*.sbatch'), ('reports/part1', '*.md'),
+                            ('reports/part2', '*.md'), ('reports/part2', '*.json')]:
         paths.extend((PROJECT_ROOT / folder).rglob(pattern))
     paths = sorted(set(paths))
     manifest = {p.relative_to(PROJECT_ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()

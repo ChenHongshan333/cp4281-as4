@@ -535,7 +535,7 @@ Interfaces, metrics and cluster CUDA preflight are ready. The provisional model 
 
 [train.py](scripts/train.py) implements a bounded first training run, with [training.py](learned_sim/training.py) providing cached scene features and an unweighted squared-particle loss. The loss averages equally over particles within each body, bodies within each scene, and scenes within the batch; padding is excluded. Unweighted particle first/second moments give the same squared-distance loss as explicit particle transforms, including translation/rotation cross terms. Loss is expressed in cm² for optimization; validation E1 uses the original unsquared metric.
 
-Training uses only `train`; fixed-seed `val` windows select the best trained checkpoint, followed by a short validation rollout. `test` is never loaded. AdamW uses learning rate 3e-4, weight decay 1e-6 and gradient-norm clipping at 1. Random train windows are sampled uniformly with replacement, avoiding a full permutation of tens of millions of windows. Fresh output directories are required; resume is not implemented. Checkpoints are atomically replaced and store training split, seed, source-dataset metadata hash and optimizer-step count. `run.json` records configuration/source hashes; `train_log.jsonl` records updates; `summary.json` records validation and available GPU allocator peaks. Checkpoint folders are `initial/` (untrained reference), `latest/`, and `best/` (chosen only among trained checkpoints).
+Training uses only `train`; fixed-seed `val` windows select the best trained checkpoint, followed by a short validation rollout. `test` is never loaded. AdamW defaults to learning rate 3e-4, weight decay 1e-6 and gradient-norm clipping at 1. Random train windows are sampled uniformly with replacement, avoiding a full permutation of tens of millions of windows. Fresh output directories are required; resume is not implemented. Checkpoints store training split, seed, dataset metadata hash and optimizer-step count. `run.json` records configuration/source hashes; `train_log.jsonl` records updates; `summary.json` records validation and available GPU allocator peaks. New runs retain every validation snapshot, `best_e1/`, `best_er/` when rollout selection is enabled, and `latest/`; `best/` remains a compatibility copy of `best_e1/`. `initial/` is untrained and excluded from selection.
 
 Training can persist inference correction with `--position-correction attachments --attachment-tolerance-mm 5`. Validation and checkpoint selection use those settings in both training modes. Adding `--train-through-correction` computes the loss after the same differentiable position correction; without it the loss uses raw network poses. [predict_for_loss](learned_sim/training.py) preserves gradients through rotation, gap capping and the linear solve, and strips scene trajectories before correction. Targets are unchanged. `save_checkpoint` validates/persists correction settings; legacy defaults remain no correction. Manifests now also record initial-parameter hashes and actual train/val shard hashes.
 
@@ -859,11 +859,278 @@ foreach ($pilotStage in 'best', 'latest') {
 & 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.reporting.compare_pilot_checkpoints --run-dir $pilotRunDir --local-root $pilotReportDir --plot
 ```
 
-Artifacts: [provenance check](outputs/part2_diagnostics/pilot_1064788_local/provenance_check.json), [additional tensor/selection checks](outputs/part2_diagnostics/pilot_1064788_local/additional_checks.json), [comparison.json](outputs/part2_diagnostics/pilot_1064788_local/comparison.json), [comparison plot](outputs/part2_diagnostics/pilot_1064788_local/comparison.png), [training progress](outputs/part2_diagnostics/pilot_1064788_local/training_progress.png), [English analysis](outputs/part2_diagnostics/pilot_1064788_local/analysis.md), and per-checkpoint scores, raw errors, diagnostics and plots. The next separate step should retain historical validation checkpoints and track both E1 and ER selection, while further model/training work must still improve one-frame accuracy and contact stability.
+Artifacts: [provenance check](outputs/part2_diagnostics/pilot_1064788_local/provenance_check.json), [additional tensor/selection checks](outputs/part2_diagnostics/pilot_1064788_local/additional_checks.json), [comparison.json](outputs/part2_diagnostics/pilot_1064788_local/comparison.json), [comparison plot](outputs/part2_diagnostics/pilot_1064788_local/comparison.png), [training progress](outputs/part2_diagnostics/pilot_1064788_local/training_progress.png), [English analysis](outputs/part2_diagnostics/pilot_1064788_local/analysis.md), and per-checkpoint scores, raw errors, diagnostics and plots. Historical checkpoint retention and dual-metric selection are now implemented below; further training must still improve E1 and contact stability.
+
+**Checkpoint retention and LR comparison: completed on cluster job 1067140**, `COMPLETED`, exit `0:0`, elapsed **14 min 31 s**. Original run files have now been downloaded and audited, with all 40 retained snapshots rechecked on a common larger E1 sample below. [training_control.py](learned_sim/training_control.py) preserves immutable `checkpoints/step_XXXXXX/model.pt` snapshots at every E1 validation. `latest/`, `best_e1/`, `best_er/` and legacy `best/` are copied atomically from those snapshots. `validation_checkpoints.jsonl` records metrics, snapshot paths and file hashes; `checkpoint_selection.json` records both winners. ER selection considers only checkpoints with an observed finite validation ER, on the configured fixed rollout sample. It does not imply best ER on the larger final scope. Retaining snapshots does not itself improve accuracy.
+
+The trainer keeps constant LR by default. `--lr-schedule cosine --lr-decay-start 1000 --min-lr 0.00003` keeps the first 1,000 updates at the initial LR, then smoothly reduces it to the minimum on the final update. Every update logs its actual LR, and checkpoints record the schedule/rate in provenance. This changes optimizer updates only; the model, raw particle loss and 5 mm inference correction stay unchanged.
+
+[lr_ablation.py](scripts/lr_ablation.py) prepares a controlled comparison:
+
+| Setting | Both arms |
+|---|---|
+| Train pool / update budget | All 90,000 formal train episodes; 10,000 updates each, batch 128 |
+| Model / training loss / inference | Contact-geometry MLP, history 2 / raw particle MSE / 5 mm correction |
+| Changed setting | Constant 0.0003 versus cosine 0.0003 to 0.00003 after a 1,000-update flat prefix |
+| Selection checks | 2,000 fixed windows and 32 full val rollouts every 500 updates |
+| Retained snapshots | Every 500 updates: 20 per arm |
+| Final scoring | Each distinct best-E1, best-observed-ER and latest candidate; 20,000 windows and 200 val rollouts |
+
+Both arms use identical initialization, sampled training windows, optimizer settings and selection rules. The comparison checks source/data hashes, all historical snapshot hashes, initial parameter tensors, the common flat-prefix parameter tensors, logged LR values, validation pairs and baseline errors. Identical-file candidates reuse one evaluation through `evaluations.json`. The primary result compares best-E1 selection in both arms; best-ER/latest are secondary results, avoiding different selection rules in the primary comparison. No configuration is promoted automatically.
+
+Local verification: **126 tests passed**, including LR endpoints/monotonic decay and a checkpoint sequence whose E1 winner and ER winner differ. An eight-update CPU plumbing run retained four snapshots and reached the configured minimum LR. A separate four-update paired wrapper check passed matching initialization/sample/prefix checks, selection, scoring and duplicate-evaluation reuse. These tiny smoke scores are not evidence for or against LR decay. [Eight-update summary](outputs/part2_training/lr_control_smoke_01/summary.json); [paired plumbing comparison](outputs/lr_ablation/local_plumbing_01/comparison.json). Bash syntax for the new job script passed locally. Reproduce the paired plumbing check with a fresh output path (**local PowerShell**):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.lr_ablation --root outputs/part2_diagnostics/source_data --output outputs/lr_ablation/local_plumbing_01 --purpose smoke --device cpu --steps 4 --max-train-episodes 16 --batch-size 8 --decay-start 2 --validate-every 2 --val-episodes 8 --selection-windows 32 --selection-rollouts 2 --score-windows 64 --seed 4281
+```
+
+[train_lr_comparison.sbatch](cluster/train_lr_comparison.sbatch) runs both arms sequentially in one GPU job, using the same existing venv and data. It requests one GPU, one CPU, 12 GiB host RAM and a 45-minute cap. About 15 MB of historical snapshot weights are expected across both arms, plus selected copies, logs and evaluation files (tens of MB overall); outputs stay under `~/cp4281-as4/runs/`. No dependency installation, data regeneration or test evaluation is included. This is a controlled training comparison, not final training or a guarantee that E1 will cross 1/3.
+
+Completed source-only packaging/upload commands, retained for reproduction (**local PowerShell**; no repeat upload needed). The original pilot archive and weights are retained:
+
+```powershell
+Set-Location 'D:\NUS CS\Y3 S1\CP4281\assignments\as4'
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.package_cluster --output outputs/part2_training/cluster_source_lr_comparison.zip
+scp 'outputs/part2_training/cluster_source_lr_comparison.zip' soc-cluster:/home/h/hongshan/cp4281-as4/
+```
+
+Cluster launch commands, retained for reproduction; job 1067140 has finished and should not be resubmitted:
+
+```bash
+TASK_PROJECT_ROOT="$HOME/cp4281-as4"
+"$TASK_PROJECT_ROOT/.venv/bin/python" -B -m zipfile -e "$TASK_PROJECT_ROOT/cluster_source_lr_comparison.zip" "$TASK_PROJECT_ROOT/repo"
+cd "$TASK_PROJECT_ROOT/repo"
+mkdir -p "$TASK_PROJECT_ROOT/logs" "$TASK_PROJECT_ROOT/.tmp"
+sinfo -p gpu -o "%P %a %l %D %G"
+"$TASK_PROJECT_ROOT/.venv/bin/python" -B -m scripts.audits.check_training_data --root "$TASK_PROJECT_ROOT/data/rigid_v1" &&
+bash -n cluster/train_lr_comparison.sbatch &&
+TASK_JOB_ID=$(sbatch --parsable --exclude=xgpe2,xgpe6 cluster/train_lr_comparison.sbatch) &&
+printf 'Submitted LR comparison job %s\n' "$TASK_JOB_ID" &&
+squeue -j "$TASK_JOB_ID"
+```
+
+The job requires real CUDA forward/backward and has no CPU fallback. The temporary exclusions cover the earlier `xgpe2` incident and the first LR attempt on `xgpe6` below; neither establishes a hardware root cause. Monitor from the same shell:
+
+```bash
+sacct -j "$TASK_JOB_ID" --format=JobID,State,ExitCode,Elapsed,MaxRSS
+tail -n 100 "$HOME/cp4281-as4/logs/train_lr_${TASK_JOB_ID}.log"
+```
+
+Completed run directory: `~/cp4281-as4/runs/lr_1067140/`, containing `constant/`, `cosine/`, `experiment.json` and `comparison.json`. Each arm contains `train/`, candidate evaluations, `evaluations.json` and stdout logs. Old model weights and defaults remain unchanged.
+
+First LR attempt: user-submitted job **1067113** failed on **xgpe6**, exit `1:0`, Slurm elapsed **16 s**, before the experiment/training entry point. Its GPU job step reported GPU index 0, but `nvidia-smi` returned `No devices were found` and PyTorch's required CUDA preflight failed with `PyTorch cannot access CUDA in this process`. Python 3.12.3 and torch 2.7.1+cu126 were found in the expected venv. This is a device-access failure in that allocation; the log does not distinguish node/driver health from allocation/visibility configuration, and the generic warning does not prove the user changed an environment variable. No training weights were produced by this attempt.
+
+The successful retry reused the uploaded code and venv, temporarily excluding both observed failing nodes. No dependency reinstall or code re-upload was needed. Completed retry command (**cluster terminal**, retained for reproduction):
+
+```bash
+cd "$HOME/cp4281-as4/repo"
+TASK_JOB_ID=$(sbatch --parsable --exclude=xgpe2,xgpe6 cluster/train_lr_comparison.sbatch) &&
+printf 'Submitted LR retry job %s\n' "$TASK_JOB_ID" &&
+squeue -j "$TASK_JOB_ID"
+```
+
+The successful retry is **1067140**; its log is `~/cp4281-as4/logs/train_lr_1067140.log`. Shell variables do not carry into a new SSH session; use the actual job number explicitly there. The failed job's original log remains `~/cp4281-as4/logs/train_lr_1067113.log`.
+
+Observed LR comparison on **20,000 windows and 200 complete val rollouts**, seed 4281:
+
+| Schedule / retained candidate | Update | E1 | ER (%) | Ground >2 cm frames |
+|---|---:|---:|---:|---:|
+| Constant, best E1 / best observed ER / latest (identical file) | 10,000 | **0.373103** | 11.8136 | 43.4776% |
+| Cosine, best E1 | 8,000 | 0.386114 | 11.8821 | 44.9000% |
+| Cosine, best observed ER | 9,000 | 0.416950 | 11.3011 | 35.3086% |
+| Cosine, latest | 10,000 | 0.420163 | **11.0812** | 32.7276% |
+
+The primary matched comparison (best-E1 selection in both arms) gives cosine-minus-constant **+0.013011 E1** and **+0.06851 ER percentage points**. This cosine schedule does not improve E1 in this single-seed experiment. Cosine/latest trades worse E1 for lower ER and less ground penetration. The lowest reported E1, 0.373103, remains above 1/3 by 0.039769 (about 10.66% reduction from its current value would be needed). No reported candidate has crossed the first E1 threshold; this does not rule out other retained snapshots, which have not all received the larger final evaluation.
+
+The script reports matching initialization and exact flat-prefix parameter tensors, common source/data/settings and identical train/window sampling (train stream SHA-256 `60c17b9ea60b6b974d75bed0086d3c8e171fd522f04caaf30519abecf11b2649`; evaluation pair SHA-256 `de030c208b429ffb7e6effe8f5730fd6368c1f4ff24bc55e3c764e6fdcdf4c72`). Historical snapshot and LR checks completed before `comparison.json` was written. Original manifests and weights still need local verification. Best-observed-ER selection uses 32 episodes, so cosine/latest can score lower ER on the final 200 episodes than cosine/best_er without indicating a selection bug.
+
+Keep constant/10,000 as the current stronger E1 candidate and cosine/latest as a rollout candidate; no final model or default is promoted. The result does not establish that all LR decay schedules are worse, nor that merely extending training will reach 1/3. The next diagnostic step is to inspect full training curves and failure groups before choosing more updates or a changed loss/model. No test evaluation or new training was started in interpreting these results.
+
+Local evidence from the supplied text: [observed result](outputs/lr_ablation/cluster_1067140_observed/observed_result.json), [parsed comparison](outputs/lr_ablation/cluster_1067140_observed/comparison_from_paste.json), [terminal output](outputs/lr_ablation/cluster_1067140_observed/user_terminal_output.txt), [English analysis](outputs/lr_ablation/cluster_1067140_observed/analysis.md). These are not the original cluster manifests or full training logs. Download the existing two-arm run in **local PowerShell**, without submitting a job:
+
+```powershell
+Set-Location 'D:\NUS CS\Y3 S1\CP4281\assignments\as4'
+New-Item -ItemType Directory -Force -Path 'outputs/lr_ablation/cluster_runs' | Out-Null
+scp -r soc-cluster:/home/h/hongshan/cp4281-as4/runs/lr_1067140 'outputs/lr_ablation/cluster_runs/'
+```
+
+Downloaded destination: `outputs/lr_ablation/cluster_runs/lr_1067140/`. **Original-run verification and curve/failure analysis are complete; no new training ran.** Both arms ran on xgpd3 / NVIDIA TITAN V. Each original 10,000-record training log, saved configurations, source/archive hashes, training-index stream and available local train/val data hashes passed the run audit. The comparison was reconstructed on a D:-workspace temporary copy, checking all historical/selected checkpoint hashes and exact initialization/prefix tensor matches. Original files were not edited. Windows/Linux cosine LR recomputation differs by at most 5.42e-20; a relative tolerance of 1e-12 was checked before normalizing rates only in that temporary copy for the original exact-float validator. Actual training and stored scores were unchanged.
+
+[sweep_snapshot_e1.py](scripts/audits/sweep_snapshot_e1.py) evaluated every retained snapshot on CPU using the same **20,000 val windows, 200 episodes, batch size 128 and seed 4281**. All raw error vectors were saved; there were **zero snapshots below 1/3**:
+
+| Schedule | Retained snapshots checked | Minimum CPU E1 | Update |
+|---|---:|---:|---:|
+| Constant | 20 | **0.373094** | 10,000 |
+| Cosine | 20 | 0.386106 | 8,000 |
+
+This confirms no missed E1-threshold candidate among the 40 saved checkpoints on this reused val prefix. It is not independent validation or a claim about the whole val/test population. ER values in the preceding table remain the original cluster evaluations; the snapshot sweep recomputed E1 only.
+
+Constant/10,000 has mean scene-particle error **1.1546 mm**, while the same sample's baseline mean is 3.0946 mm; the 1/3 boundary corresponds to **1.0315 mm**. True-history resting windows average 0.2962 mm model error; moving windows average 1.6901 mm and contribute **90.15%** of the total scored error. Chain/articulated/pinned scenes contribute about 54.67% combined. The top 1% of error windows contribute 22.78%. Making only the baseline-accurate subset perfect would still leave E1 around 0.3612, so fixing that narrow subset alone is insufficient.
+
+The constant group's best E1 is still at the endpoint, and its first/last 1,000-update mean training loss falls from 0.2570 to 0.1859 cm². This supports testing a larger update budget but does not establish convergence, a future threshold crossing, or a general failure of LR decay. Keep constant/10,000 as the E1 candidate and retain the cosine rollout candidates. The next experiment, **30,000 fixed-LR updates with the same model/loss and retained validation snapshots**, is prepared below and awaits cluster submission. Changes to loss/architecture remain later options if that test stalls.
+
+Completed reproduction commands (**local PowerShell**, use a fresh analysis directory for repeats):
+
+```powershell
+$lrRunDir = 'outputs/lr_ablation/cluster_runs/lr_1067140'
+$lrAnalysisDir = 'outputs/lr_ablation/cluster_1067140_analysis'
+foreach ($lrArm in 'constant', 'cosine') {
+    & 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.audits.check_training_run --run-dir "$lrRunDir/$lrArm/train" --evaluation-dir "$lrRunDir/$lrArm/eval/best_e1" --data-root outputs/part2_diagnostics/source_data --source-archive outputs/part2_training/cluster_source_lr_comparison.zip --output "$lrAnalysisDir/${lrArm}_provenance.json"
+    & 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.audits.sweep_snapshot_e1 --train-dir "$lrRunDir/$lrArm/train" --root outputs/part2_diagnostics/source_data --output "$lrAnalysisDir/${lrArm}_sweep" --device cpu --windows 20000 --episodes 200 --batch-size 128 --seed 4281
+}
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.reporting.analyze_lr_run --run-dir $lrRunDir --analysis-dir $lrAnalysisDir
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.reporting.plot_diagnostics --report-dir "$lrRunDir/constant/eval/best_e1" --output "$lrAnalysisDir/constant_failure_figures"
+```
+
+Artifacts: [integrity checks](outputs/lr_ablation/cluster_1067140_analysis/integrity.json), per-arm provenance and E1 sweep JSON/NPZ files, [diagnosis](outputs/lr_ablation/cluster_1067140_analysis/diagnosis.json), [learning curves](outputs/lr_ablation/cluster_1067140_analysis/learning_curves.png), [error groups](outputs/lr_ablation/cluster_1067140_analysis/error_groups.png), [English analysis](outputs/lr_ablation/cluster_1067140_analysis/analysis.md), and constant-model worst-per-type plots. Learning/error-group plots and the worst chain example were visually checked. The chain remains attached while its predicted motion drifts from the true swing, showing that attachment consistency alone does not resolve dynamics. No model/trainer change, dependency installation, test evaluation or new cluster job was part of this diagnosis.
+
+**Constant LR, 30,000 updates: job 1067571 completed; downloaded files verified.** Slurm reports `COMPLETED`, exit `0:0`, elapsed **15 min 29 s**. Local audit checked the complete 30,000-update log, all 60 snapshot hashes and finite weights, E1/ER winner selection, candidate metrics, launch script and source hashes. Initialization and step-10,000 tensors exactly match the previous constant run. Available local train/val shards match the manifests; the other remote shards are recorded but were not downloaded for local hashing. [train_constant_30k.sbatch](cluster/train_constant_30k.sbatch) starts from the same seed and initialization as job 1067140. This is a fresh run because existing checkpoints do not save optimizer state. The update budget increases from 10,000 to 30,000; model, raw training loss, history 2, batch 128, LR 0.0003, geometry features and 5 mm inference attachment tolerance stay fixed. Training still samples the full 90,000-episode training pool. Validation selection uses the same 2,000 windows / 200 episodes for E1 and 32 episodes for ER every 500 updates, retaining 60 snapshots.
+
+The job requests xgpd3, the previous successful TITAN V node, with one GPU, one CPU, 12 GB RAM and a 45-minute limit. Waiting for this node is expected. CUDA must pass the smoke check before training. [evaluate_candidates.py](scripts/evaluate_candidates.py) checks unchanged settings/source/data and exact initial and step-10,000 tensors against the existing constant run, then evaluates distinct `best_e1`, `best_er` and `latest` weights on the same 20,000 validation windows / 200 rollouts. Identical weights share one evaluation. A failed prefix check stops evaluation and leaves the training output available for inspection. Results go to `runs/constant30k_JOBID/train/` and `candidate_eval/candidate_scores.json`; existing runs remain available.
+
+Local verification completed an eight-update CPU smoke run, reproduced its four-update reference parameters exactly, and exercised candidate deduplication, E1/ER evaluation and reference-score comparison. The tiny run checks the pipeline only. Bash syntax passed. The model and trainer sources remain identical to the downloaded 10,000-update reference; the previous full suite had 126 passing tests. No dependency installation, test-split evaluation or cluster submission was needed for preparation.
+
+Launch commands below are retained for reproduction; job 1067571 has finished and should not be resubmitted. Build and upload in **local PowerShell**:
+
+```powershell
+Set-Location 'D:\NUS CS\Y3 S1\CP4281\assignments\as4'
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.package_cluster --output outputs/part2_training/cluster_source_constant30k.zip
+scp 'outputs/part2_training/cluster_source_constant30k.zip' soc-cluster:~/cp4281-as4/
+ssh soc-cluster
+```
+
+Extract and submit in the **cluster terminal**. Keep the existing `runs/lr_1067140/constant/` reference directory:
+
+```bash
+TASK_PROJECT_ROOT="$HOME/cp4281-as4"
+"$TASK_PROJECT_ROOT/.venv/bin/python" -B -m zipfile -e "$TASK_PROJECT_ROOT/cluster_source_constant30k.zip" "$TASK_PROJECT_ROOT/repo"
+cd "$TASK_PROJECT_ROOT/repo"
+mkdir -p "$TASK_PROJECT_ROOT/logs" "$TASK_PROJECT_ROOT/.tmp"
+export TMPDIR="$TASK_PROJECT_ROOT/.tmp"
+"$TASK_PROJECT_ROOT/.venv/bin/python" -B -m scripts.audits.check_training_data --root "$TASK_PROJECT_ROOT/data/rigid_v1" &&
+bash -n cluster/train_constant_30k.sbatch &&
+TASK_JOB_ID=$(sbatch --parsable cluster/train_constant_30k.sbatch) &&
+printf 'Submitted constant-30k job %s\n' "$TASK_JOB_ID" &&
+squeue -j "$TASK_JOB_ID"
+```
+
+Monitor in the same cluster session; in a new session replace `$TASK_JOB_ID` with the printed job number:
+
+```bash
+sacct -j "$TASK_JOB_ID" --format=JobID,State,ExitCode,Elapsed,MaxRSS
+tail -n 100 "$HOME/cp4281-as4/logs/train_constant30k_${TASK_JOB_ID}.log"
+```
+
+The supplied final JSON reports an exact initialization and step-10,000 parameter match with the previous constant run (`prefix_check: PASS`). Final evaluation used the same 20,000 validation windows and 200 rollout episodes:
+
+| Candidate | Update | E1 | ER (%) |
+|---|---:|---:|---:|
+| Previous constant run | 10,000 | 0.373103 | 11.813591 |
+| Best E1, selected on the smaller validation sample | 26,000 | **0.331595** | 12.372538 |
+| Best ER, selected on the smaller validation sample | 21,000 | 0.394460 | 11.145047 |
+| Latest | 30,000 | 0.337709 | 11.652526 |
+
+The step-26,000 candidate crosses E1 < 1/3 on this validation sample, with a small margin of 0.001739. Its ER worsens by 0.558947 percentage points against constant/10,000. Local CPU evaluation of the same weights and sample gives **E1 0.33158293, ER 12.372533%**; the CPU/GPU E1 difference is 0.00001164. Mean particle error is 1.02616 mm, compared with 1.03154 mm at the threshold on this sample. This does not establish a test or grading score.
+
+Moving-history windows contribute 90.53% of total one-frame error. Chain, articulated and pinned scene E1 values remain 0.43845, 0.39073 and 0.40957. The mean per-episode fraction of rollout frames with ground penetration above 2 cm remains 43.68%. The worst observed collide episode visibly falls through the floor; this selected failure example is not a random sample. The scene comparison and failure plots were visually checked. Preserve all candidates; no default or submission weights have been promoted. The next evaluation should freeze these weights and expand beyond the repeatedly reused 200 validation episodes before deciding whether more training or a method change is warranted. No new training or test evaluation ran during this audit.
+
+Download the existing result in **local PowerShell**:
+
+```powershell
+Set-Location 'D:\NUS CS\Y3 S1\CP4281\assignments\as4'
+New-Item -ItemType Directory -Force 'outputs/part2_training/cluster_runs' | Out-Null
+scp -r soc-cluster:/home/h/hongshan/cp4281-as4/runs/constant30k_1067571 'outputs/part2_training/cluster_runs/'
+scp soc-cluster:/home/h/hongshan/cp4281-as4/logs/train_constant30k_1067571.log 'outputs/part2_training/cluster_runs/'
+```
+
+Local audit and CPU repeat commands (**PowerShell**, fresh output paths required on rerun):
+
+```powershell
+$constantRun = 'outputs/part2_training/cluster_runs/constant30k_1067571'
+$constantAnalysis = 'outputs/part2_training/constant30k_1067571_analysis'
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.audits.check_training_run --run-dir "$constantRun/train" --data-root outputs/part2_diagnostics/source_data --source-archive outputs/part2_training/cluster_source_constant30k.zip --evaluation-dir "$constantRun/candidate_eval/eval/best_e1" --output "$constantAnalysis/provenance.json"
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.evaluate --root outputs/part2_diagnostics/source_data --split val --weights-dir "$constantRun/train/best_e1" --device cpu --windows 20000 --max-episodes 200 --batch-size 128 --diagnostics --output "$constantAnalysis/cpu_best_e1"
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.audits.check_constant_extension --run-dir $constantRun --reference-dir outputs/lr_ablation/cluster_runs/lr_1067140/constant --cpu-dir "$constantAnalysis/cpu_best_e1" --output "$constantAnalysis/integrity.json"
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.reporting.plot_diagnostics --report-dir "$constantRun/candidate_eval/eval/best_e1" --output "$constantAnalysis/figures"
+```
+
+Artifacts: [provenance](outputs/part2_training/constant30k_1067571_analysis/provenance.json), [snapshot/candidate verification](outputs/part2_training/constant30k_1067571_analysis/integrity.json), [analysis](outputs/part2_training/constant30k_1067571_analysis/analysis.md), [scene comparison](outputs/part2_training/constant30k_1067571_analysis/figures/by_scene.png), [worst collide example](outputs/part2_training/constant30k_1067571_analysis/figures/example_collide.png), and the CPU repeat's score/error/diagnostic files.
+
+**Validation beyond the selection prefix: job 1069052 completed; downloaded results audited.** Slurm reports `COMPLETED`, exit `0:0`, elapsed **20 min 19 s**. The manifest records xgpf4 / Tesla T4. Original results and terminal log are present. Local audit verified source/archive/launch/weight hashes, reconstructed all sample IDs, checked the exclusion of the selection prefix, and recomputed E1 and ER from the saved error arrays. Log, candidate files and comparison JSON agree. [evaluate_holdout.py](scripts/evaluate_holdout.py) freezes four existing candidates before evaluation: constant/10,000 and constant/30,000 `best_e1`, `best_er`, `latest`. It excludes validation episodes 0..199, samples **100,000** fixed single-frame windows from episodes **200..4999**, and runs all **4,800** remaining episodes autoregressively through frames 10..299. All candidates use identical samples and baseline errors, their saved inference settings, and no optimizer updates. The inference model, core evaluator and assignment reader remain unchanged. This is validation, not the own-test or hidden-grader score. Future tuning against these results makes this range development data too.
+
+The script verifies the complete validation shard inventory and hashes, original source/weight hashes and the recorded selection-prefix size. Output includes copied frozen weights, a manifest, per-candidate E1/ER and diagnostic files, and `comparison.json`. Saved E1 pairs use local holdout indices in `windows` and original split indices in `global_windows`; rollout arrays include `global_episode_ids`, and diagnostic rows include `global_episode`. The full dataset is read once, with shallow episode-range views for both evaluation modes. No data are regenerated or moved.
+
+[evaluate_holdout.sbatch](cluster/evaluate_holdout.sbatch) requests one GPU, one CPU, 12 GB RAM and 90 minutes. It can use any eligible GPU node except the previously failed xgpe2/xgpe6 nodes; it does not pin xgpd3. All four candidates run sequentially in the same allocation after a CUDA smoke check. Excluding those nodes does not establish the cause of their earlier failures. The job does not require new dependencies. CPU verification passed **16 targeted tests**, covering episode-range boundaries, original reader targets, global-ID mapping, E1 and autoregressive ER. A four-candidate smoke evaluation on eight episodes / 64 windows completed; those tiny scores are pipeline checks and do not select a candidate.
+
+Launch commands below are retained for reproduction; completed job 1069052 should not be resubmitted. Package and upload in **local PowerShell**:
+
+```powershell
+Set-Location 'D:\NUS CS\Y3 S1\CP4281\assignments\as4'
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.package_cluster --output outputs/part2_training/cluster_source_holdout.zip
+scp 'outputs/part2_training/cluster_source_holdout.zip' soc-cluster:~/cp4281-as4/
+ssh soc-cluster
+```
+
+Submit in the **cluster terminal**, retaining both existing source runs:
+
+```bash
+TASK_PROJECT_ROOT="$HOME/cp4281-as4"
+"$TASK_PROJECT_ROOT/.venv/bin/python" -B -m zipfile -e "$TASK_PROJECT_ROOT/cluster_source_holdout.zip" "$TASK_PROJECT_ROOT/repo"
+cd "$TASK_PROJECT_ROOT/repo"
+mkdir -p "$TASK_PROJECT_ROOT/logs" "$TASK_PROJECT_ROOT/.tmp"
+bash -n cluster/evaluate_holdout.sbatch &&
+TASK_JOB_ID=$(sbatch --parsable cluster/evaluate_holdout.sbatch) &&
+printf 'Submitted validation-holdout job %s\n' "$TASK_JOB_ID" &&
+squeue -j "$TASK_JOB_ID"
+```
+
+Monitor in the same cluster session, or substitute the printed job number in a new session:
+
+```bash
+sacct -j "$TASK_JOB_ID" --format=JobID,State,ExitCode,Elapsed,MaxRSS
+tail -n 80 "$HOME/cp4281-as4/logs/eval_holdout_${TASK_JOB_ID}.log"
+```
+
+Completed output root: `~/cp4281-as4/runs/holdout_1069052/`. Local checks can be reproduced with fresh output paths:
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest tests.test_holdout tests.test_metrics -v
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.evaluate_holdout --root outputs/part2_diagnostics/source_data --run-dir outputs/part2_training/cluster_runs/constant30k_1067571 --reference-dir outputs/lr_ablation/cluster_runs/lr_1067140/constant --output outputs/part2_training/holdout_plumbing_02 --device cpu --episodes 8 --windows 64 --batch-size 8 --smoke
+```
+
+Verified scores on the remaining 4,800 validation episodes:
+
+| Fixed candidate | Update | E1 | ER (%) | Mean fraction of rollout frames with ground penetration > 2 cm |
+|---|---:|---:|---:|---:|
+| Previous constant run | 10,000 | 0.366666 | 12.469814 | 45.02% |
+| Best E1 from selection prefix | 26,000 | **0.316782** | 12.254282 | 45.65% |
+| Best ER from selection prefix | 21,000 | 0.378522 | **11.596280** | 50.82% |
+| Latest | 30,000 | **0.328611** | 11.681668 | 40.38% |
+
+The step-26,000 candidate remains below E1 1/3 on the larger, previously excluded validation range, with margin 0.016552. Its mean one-frame error is 0.96805 mm. The latest model also crosses the threshold and offers lower ER and ground-penetration frequency than step 26,000, while having less E1 margin (0.004723). The step-21,000 candidate has the lowest ER among these four but misses the E1 threshold. Both step 26,000 and step 30,000 improve E1 and ER against the old constant/10,000 model on this scope. Ground penetration remains frequent. These are verified validation results, not test or grading scores.
+
+Retain step 26,000 as the main E1 candidate and step 30,000 as the rollout alternative. No final candidate or submission default has been changed. Before final test evaluation, the remaining work includes checking the packaged interface and the batch-256 speed/memory requirement for the chosen weights. No new inference, training or test data were needed for this downloaded-result audit. Only the available first local validation shard was independently hashed; the four other shard hashes were cross-checked against recorded manifests and are listed as unavailable locally. The comparison plot was visually checked. Its rollout panel shows the mean error curve; ER is the median of per-episode time means and must not be read directly from that curve.
+
+Download once in **local PowerShell**; no new cluster job is needed:
+
+```powershell
+Set-Location 'D:\NUS CS\Y3 S1\CP4281\assignments\as4'
+New-Item -ItemType Directory -Force 'outputs/part2_training/cluster_runs' | Out-Null
+scp -r soc-cluster:/home/h/hongshan/cp4281-as4/runs/holdout_1069052 'outputs/part2_training/cluster_runs/'
+scp soc-cluster:/home/h/hongshan/cp4281-as4/logs/eval_holdout_1069052.log 'outputs/part2_training/cluster_runs/'
+```
+
+Reproduce the saved-error audit and comparison plot in **local PowerShell**, using a fresh output directory on rerun:
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.audits.check_holdout --run-dir outputs/part2_training/cluster_runs/holdout_1069052 --data-root outputs/part2_diagnostics/source_data --source-archive outputs/part2_training/cluster_source_holdout.zip --log outputs/part2_training/cluster_runs/eval_holdout_1069052.log --output outputs/part2_training/holdout_1069052_analysis
+```
+
+Artifacts: [audit result](outputs/part2_training/holdout_1069052_analysis/integrity.json), [comparison plot](outputs/part2_training/holdout_1069052_analysis/comparison.png), [English analysis](outputs/part2_training/holdout_1069052_analysis/analysis.md). Original downloaded files remain unchanged.
 
 ### 2.1 Interface
 
-Status: interface implementation and local checks complete; final trained weights and final model/history selection remain pending. Local smoke weights are available for pipeline verification. The earlier history-4 examples do not select the model's history.
+Status: interface and trained-bundle GPU checks complete. The step-26,000 candidate is now frozen with history 2, geometry features and 5 mm attachment correction; the root `submission/` contains its seven verified files. Own-test metrics and final report remain pending. The earlier history-4 examples do not select the model's history.
 
 [predict.py](learned_sim/predict.py) defines `Simulator.history`, `__init__(weights_dir: str, device: str = "cuda")`, and `step(batch)`. Initialization loads `weights_dir/model.pt` once; missing weights raise an error. Development imports use `learned_sim.predict`. The generated submission supports direct `import predict` without the project source tree or a physics engine.
 
@@ -894,7 +1161,7 @@ All **79 tests passed**, including **16 interface/packaging tests** covering wei
 
 The existing 50-episode local benchmark validation shard covered all seven templates and 1–4 objects. The audit passed at batch sizes 1/7/256 with `traj=None`, mixed time windows, repeated calls, and three feedback steps. The original v1 audit after the directory move averaged **0.0278 s** per 256-scene CPU call. The **v2 trained-smoke checkpoint** also passed, averaging **0.0167 s** across five calls with one CPU thread; report: [interface_v2.json](outputs/part2_training/interface_v2.json). These are interface timings, not GPU-limit certification or accuracy results.
 
-`--smoke` explicitly creates untrained test weights under `.tmp/` and deletes them afterward. No final submission checkpoint or project-root `submission/` bundle is present; trained smoke weights live in the recorded run directories. To audit those weights, replace `--smoke` with `--weights-dir <directory>` and use `--device cuda` inside a GPU allocation. The interface audit itself performs no training or scoring. Runtime requirements list only NumPy and PyTorch; local versions are NumPy 1.26.4 and PyTorch 2.7.1+cu126. Cluster CUDA and short GPU training are now verified as recorded above and in 2.2.
+`--smoke` explicitly creates untrained test weights under `.tmp/` and deletes them afterward. Those earlier checks did not create a root submission; the later frozen step-26,000 bundle is recorded in 2.4. To audit supplied weights, replace `--smoke` with `--weights-dir <directory>` and use `--device cuda` inside a GPU allocation. The interface audit itself performs no training or scoring. Runtime requirements list only NumPy and PyTorch; local versions are NumPy 1.26.4 and PyTorch 2.7.1+cu126. Cluster CUDA and trained-bundle checks are recorded above and in 2.2.
 
 Development code lives only in `learned_sim/`. [package_submission.py](scripts/package_submission.py) validates a supplied checkpoint and copies `predict.py`, `model.py`, `contact_features.py`, `attachments.py`, `__init__.py`, `requirements.txt` and `model.pt` into a fresh `submission/`. It refuses existing destinations and creates no output when weights are missing. Packaging tests use temporary test weights under `.tmp/`; they do not leave a project-root submission behind. Inspect the future packaging command now without creating a bundle:
 
@@ -910,6 +1177,24 @@ The cluster source packager includes `learned_sim/`, its requirements and the su
 & 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.package_cluster --output outputs/section_2_1/cluster_source_interface.zip
 ```
 
+**Trained-candidate standalone interface checks: local CPU complete; GPU checks prepared.** [check_candidate_interface.py](scripts/audits/check_candidate_interface.py) packages the frozen step-26,000 and step-30,000 weights from `holdout_1069052` into output-directory candidate bundles. The root `submission/` is not created or promoted. An isolated `python -I` worker imports `predict` directly from each bundle while blocking project and common physics-engine imports. Real validation scenes, with `traj=None` and no target, cover batches 1, 7 and 256, all seven scene types and 1–4 objects; a second 256-scene batch contains four dynamic objects per scene. The original reader, model and checkpoint settings remain unchanged.
+
+Both trained candidates pass shape/finite/padding checks, interleaved calls, reversed batch order, poisoned padding, unchanged inputs/scenes and ten feedback steps. Packaged predictions agree with development inference; copied weight hashes match the holdout manifest. Each 256-scene timing uses five warm-up and 50 measured calls with one CPU thread. CPU inputs remain on CPU, so GPU measurements will include feature processing, transfers and synchronization. CPU results:
+
+| Candidate | Mixed batch 256, mean seconds | Four-object batch 256, mean seconds |
+|---|---:|---:|
+| Step 26,000 | 0.07905 | 0.08486 |
+| Step 30,000 | 0.07767 | 0.08608 |
+
+These local timings do not certify GPU limits. Reports and candidate bundles: `outputs/part2_training/candidate_interface_cpu_01/`. All **16 interface/packaging tests passed** when run alone. An earlier concurrent run failed to load a PyTorch DLL with Windows error 1455 (paging-file shortage); sequential execution passed without an environment change. Avoid overlapping these PyTorch checks on this machine. No dependencies were installed and no test split was read.
+
+Local reproduction (**PowerShell**, use fresh output paths):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.audits.check_candidate_interface --root outputs/part2_diagnostics/source_data --run-dir outputs/part2_training/cluster_runs/holdout_1069052 --output outputs/part2_training/candidate_interface_cpu_01 --device cpu
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest tests.test_predict -v
+```
+
 ### 2.2 Rules
 
 Status: rules review and environment preflight complete. Local inference checks and cluster CUDA forward/backward passed. Training provenance and the final trained-model GPU memory/timing checks remain required before submission; this preflight does not certify a finished model.
@@ -922,8 +1207,71 @@ Status: rules review and environment preflight complete. Local inference checks 
 | Own generator data only | Local smoke used our benchmark train split; GPU smoke used a formal prefix, and pilot 1064788 sampled from all 90,000 formal train episodes. Actual train/val header and loaded counts passed. Test remains untouched; no external training data is used. |
 | No hidden motion state | Each call reads its own batch; no motion cache is implemented. Interleaved-call and batch-order checks pass. Only scene-description features may be cached later. |
 | History 1–10 | Provisional history 2 is declared and checked against checkpoint settings. Final selection remains pending. |
-| One 24 GB GPU; mean step below 1 s for 256 scenes | CUDA forward/backward passed on one TITAN RTX. Final model memory/timing remain unmeasured; neither this tiny tensor check nor the local CPU smoke certifies the model limit. |
+| One 24 GB GPU; mean step below 1 s for 256 scenes | Job 1069611 passed for both trained bundles on one TITAN V (11.77 GiB): batch-256 means 0.02887–0.03386 s, allocator peak reserved 26 MiB, sampled process memory at most 404 MiB. Downloaded bundle/report hashes and saved predictions passed local audit. |
 | Runtime dependencies listed | `learned_sim/requirements.txt` lists NumPy and PyTorch and is copied into the submission. NumPy 1.26.4 and PyTorch 2.7.1+cu126 now work in the cluster venv; finalize reproducible version constraints with the trained model. |
+
+**Candidate GPU interface/limits job: corrected retry 1069611 completed; original files verified.** Slurm reports `COMPLETED`, exit `0:0`, elapsed **27 seconds**, on xgpd1 / NVIDIA TITAN V (11.77 GiB). Both candidates report standalone interface and GPU-limit checks passing, and the parent finishes with `Candidate interface checks PASS`. Local audit verified checker/archive/launch hashes, exactly seven bundle files, validation-candidate weight hashes, fixture hash, and agreement between individual reports, comparison JSON and terminal log. Repeating CPU inference on the downloaded fixtures reproduces saved GPU predictions within a maximum absolute difference of 2.3842e-7. Earlier job **1069416** failed, exit `1:0`, after 15 seconds on xgpd1. CUDA smoke passed on a TITAN V; the worker then failed before candidate inference because `set_per_process_memory_fraction` requires an indexed device and received `torch.device('cuda')`. `indexed_device()` now resolves an unindexed CUDA device to `cuda:current_device`; explicit indices and CPU are preserved. Two regression tests passed. The duplicate submission **1069535** has no confirmed final state in the supplied output and should not be relied on for the corrected check. Preserve the original failed log; no training weights were affected.
+
+Verified trained-bundle GPU results (CPU input, five warm-up and 50 synchronized measured calls per batch):
+
+| Candidate | Mixed batch 256 mean (s) | Four-object batch 256 mean (s) | Peak allocator reserved (MiB) | Largest sampled process memory (MiB) |
+|---|---:|---:|---:|---:|
+| Step 26,000 | 0.030089 | 0.033859 | 26 | 404 |
+| Step 30,000 | 0.028871 | 0.032584 | 26 | 404 |
+
+Both workers report finite shapes/padding, unchanged inputs, call independence, ten feedback steps, isolated imports and `gpu_limits_pass=true`. The parent also checks packaged predictions against development CPU inference. These measurements satisfy the tested time/memory limits on this allocation; they do not establish hidden-grader accuracy. The selected GPU has less than the 24 GiB budget. No training or own-test evaluation ran.
+
+The corrected worker previously executed all interface checks and timed both candidates on the local RTX 4060 Laptop GPU. Step 26,000 averaged 0.04742 / 0.06180 seconds for mixed/four-object batches; step 30,000 averaged 0.05923 / 0.06787 seconds. Both recorded 15.84 MiB peak allocated / 26 MiB peak reserved memory. Windows returned no readable process-memory samples, so both probes exited with an incomplete GPU-memory check rather than certifying the limit. Missing process-memory evidence is now also marked `INCOMPLETE` in the worker JSON (the first probe predates that reporting adjustment). The successful Linux cluster measurements above complete that missing check.
+
+[check_interface.sbatch](cluster/check_interface.sbatch) requests one GPU, one CPU, 8 GB host RAM and 15 minutes, excluding the previously failed xgpe2/xgpe6 nodes without pinning a node. CUDA must pass before the same two isolated-bundle checks run sequentially. Each worker sees exactly one GPU, records synchronized end-to-end step times, allocator peaks and process GPU-memory samples from `nvidia-smi`. On devices larger than the grading budget, the PyTorch allocator is capped at 23 GiB to leave context headroom. The job fails if either batch-256 mean reaches 1 second, allocator/process memory reaches 24 GiB, or process memory cannot be read. Process samples complement allocator peaks; they are not a continuous measurement of every driver allocation. Actual GPU model is recorded, so this is evidence for the measured environment rather than a hidden-grader guarantee. No training or accuracy evaluation runs.
+
+Launch commands below are retained for reproduction; completed job 1069611 should not be resubmitted. Upload the source-only archive in **local PowerShell**:
+
+```powershell
+Set-Location 'D:\NUS CS\Y3 S1\CP4281\assignments\as4'
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.package_cluster --output outputs/part2_training/cluster_source_interface_fix.zip
+scp 'outputs/part2_training/cluster_source_interface_fix.zip' soc-cluster:~/cp4281-as4/
+ssh soc-cluster
+```
+
+Submit in the **cluster terminal**; the existing `runs/holdout_1069052/` result supplies the frozen weights:
+
+```bash
+TASK_PROJECT_ROOT="$HOME/cp4281-as4"
+"$TASK_PROJECT_ROOT/.venv/bin/python" -B -m zipfile -e "$TASK_PROJECT_ROOT/cluster_source_interface_fix.zip" "$TASK_PROJECT_ROOT/repo"
+cd "$TASK_PROJECT_ROOT/repo"
+mkdir -p "$TASK_PROJECT_ROOT/logs" "$TASK_PROJECT_ROOT/.tmp"
+bash -n cluster/check_interface.sbatch &&
+TASK_JOB_ID=$(sbatch --parsable cluster/check_interface.sbatch) &&
+printf 'Submitted interface job %s\n' "$TASK_JOB_ID" &&
+squeue -j "$TASK_JOB_ID"
+```
+
+Check the new task in the **cluster terminal** (replace the variable with the printed number after reconnecting):
+
+```bash
+sacct -j "$TASK_JOB_ID" --format=JobID,State,ExitCode,Elapsed,MaxRSS
+tail -n 80 "$HOME/cp4281-as4/logs/interface_${TASK_JOB_ID}.log"
+```
+
+Completed output root: `~/cp4281-as4/runs/interface_1069611/`, with candidate bundles, individual interface JSON/NPZ reports and `comparison.json`. Root `submission/` and all original weights remain unchanged. Final candidate choice, own-test E1/ER and report preparation remain later steps.
+
+Download the existing output in **local PowerShell**, not the cluster shell:
+
+```powershell
+Set-Location 'D:\NUS CS\Y3 S1\CP4281\assignments\as4'
+New-Item -ItemType Directory -Force 'outputs/part2_training/cluster_runs' | Out-Null
+scp -r soc-cluster:/home/h/hongshan/cp4281-as4/runs/interface_1069611 'outputs/part2_training/cluster_runs/'
+scp soc-cluster:/home/h/hongshan/cp4281-as4/logs/interface_1069611.log 'outputs/part2_training/cluster_runs/'
+```
+
+Downloaded interface-run audit (**local PowerShell**; use a fresh report path on rerun):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.audits.check_interface_run --run-dir outputs/part2_training/cluster_runs/interface_1069611 --holdout-dir outputs/part2_training/cluster_runs/holdout_1069052 --source-archive outputs/part2_training/cluster_source_interface_fix.zip --log outputs/part2_training/cluster_runs/interface_1069611.log --output outputs/part2_training/interface_1069611_analysis/integrity.json
+```
+
+Artifacts: [interface-run audit](outputs/part2_training/interface_1069611_analysis/integrity.json), [English analysis](outputs/part2_training/interface_1069611_analysis/analysis.md). This audit repeated CPU inference on saved validation fixtures only. It changed no original files, model weights or submission defaults, and did not read the test split. Candidate choice and final own-test E1/ER remain pending.
 
 Local code verification (PowerShell, project root):
 
@@ -936,7 +1284,7 @@ Local code verification (PowerShell, project root):
 
 Legacy checkpoints default to no correction and zero tolerance. Optional top-level checkpoint fields `position_correction="attachments"` and `attachment_tolerance_m` configure correction when loading. The evaluator accepts `--position-correction attachments --attachment-tolerance-mm 5` for development and records the effective settings; CLI tolerance is in millimetres, checkpoint tolerance in metres. Tolerance must be finite/nonnegative and a CLI override requires active attachment correction. Existing checkpoint files were not modified. Packaging includes the helper; the isolated import-blocking test executes corrected inference with a positive tolerance without the project or a physics engine.
 
-The latest full suite passed **122 tests**, including attachment geometry, gradients, legacy/checkpoint loading, call independence, correction-aware optimization and actual training-data inventory checks. Full-data guards reject missing/misnumbered or miscounted shards before loading trajectories. Run from **local PowerShell**:
+The latest full suite passed **126 tests**, including attachment geometry, gradients, legacy/checkpoint loading, call independence, correction-aware optimization, data completeness, LR policies and conflicting E1/ER checkpoint selection. Run from **local PowerShell**:
 
 ```powershell
 & 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest discover -s tests -t . -v
@@ -1037,7 +1385,69 @@ Prefer an existing compatible GPU/PyTorch environment; discuss installation loca
 
 ### 2.3 Metrics
 
-Status: metric implementation, evaluation entry point and local diagnostic checks complete. Trained-model E1/ER on the formal test split remain pending; no model training or cluster evaluation was started in this section.
+Status: metric implementation, frozen-model own-test evaluation and downloaded-result audit complete. Job 1072892's saved E1/ER arrays, grouped metrics and CSV curve were recomputed locally; weights, selection, archived sources and terminal log agree. Report figures are generated and visually checked. The final report remains pending.
+
+**Frozen-model own-test evaluation: job 1072892 completed; original files verified.** Slurm reports `COMPLETED`, exit `0:0`, elapsed **3 min 31 s**, on xgpd1 / TITAN V. Recomputed final results are **E1 = 0.3214523522**, **ER = 12.19372345%**, with all 20,000 E1 windows and 5,000 rollouts completed. The weight and selection hashes match the pre-test freeze and local root submission. E1 is below 1/3 on our test split; this does not establish hidden-grader points. The five recorded test-shard hashes agree before/after evaluation; raw test shards were not downloaded or independently rehashed during local analysis. [final_selection.json](reports/part2/final_selection.json) records the step-26,000 weight SHA-256 `572d0e3fe478ace75a39be1a91628c76ec286bf7245149af9b178adc4a110b5f`, all seven bundle hashes and the evaluation protocol. Selection uses validation results and the completed interface check. The step-30,000 alternative is retained for provenance but will not be scored on test for model selection.
+
+Mean one-frame particle error is **0.97619 mm**, versus baseline **3.03682 mm**. E1 is below 1/3 by **0.011881**. Rollout error grows through five seconds: at frame 299 the mean error is **1.67995 m** and the median is **1.46416 m**. Mean per-episode fraction of rollout frames with floor penetration above 2 cm is **45.70%**; this diagnostic covers y=0, not all contacts. Short-horizon accuracy does not establish stable long-horizon motion. These limitations will be reported without changing the frozen model.
+
+[final_test.py](scripts/final_test.py) verifies the frozen bundle and matching development runtime before opening test files. Formal evaluation requires five contiguous 1,000-episode test shards and uses **20,000** uniformly sampled true-history windows across all **5,000 test episodes**, seed **4281**, batch **256**, plus all **5,000** autoregressive rollouts from frames **10..299**. No inference overrides are allowed. The task retains the exact submission copy, selection record, dataset/source hashes, per-window/per-frame errors, diagnostic files and `rollout_curve.csv`. Plotting will run locally after download; no cluster plotting dependency is needed. These are own-test scores, not hidden-grader scores. Do not tune or reselect the model using them.
+
+Local preparation passed **17 targeted tests**, including changed-weight/extra-file guards, incomplete test-header rejection and the metric/rollout protocol. An eight-episode / 64-window **validation-only** smoke run completed through the same entry point without reading formal test data. Its scores are pipeline checks, not final results. [final_test.sbatch](cluster/final_test.sbatch) requests one GPU, one CPU, 8 GB host RAM and 30 minutes, with a CUDA gate and the same excluded nodes as the previous checks.
+
+Launch commands below are retained for reproduction; completed job 1072892 should not be resubmitted. Upload the source-only archive in **local PowerShell**:
+
+```powershell
+Set-Location 'D:\NUS CS\Y3 S1\CP4281\assignments\as4'
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.package_cluster --output outputs/part2_training/cluster_source_final_test.zip
+scp 'outputs/part2_training/cluster_source_final_test.zip' soc-cluster:~/cp4281-as4/
+ssh soc-cluster
+```
+
+Submit **once** in the **cluster terminal**. The existing GPU-checked bundle supplies the weights; the archive includes the frozen selection JSON but no weights/data:
+
+```bash
+TASK_PROJECT_ROOT="$HOME/cp4281-as4"
+"$TASK_PROJECT_ROOT/.venv/bin/python" -B -m zipfile -e "$TASK_PROJECT_ROOT/cluster_source_final_test.zip" "$TASK_PROJECT_ROOT/repo"
+cd "$TASK_PROJECT_ROOT/repo"
+mkdir -p "$TASK_PROJECT_ROOT/logs" "$TASK_PROJECT_ROOT/.tmp"
+bash -n cluster/final_test.sbatch &&
+TASK_JOB_ID=$(sbatch --parsable cluster/final_test.sbatch) &&
+printf 'Submitted final-test job %s\n' "$TASK_JOB_ID"
+```
+
+For status, use these **cluster** commands instead of repeating `sbatch`; replace the variable with the printed ID after reconnecting:
+
+```bash
+sacct -j "$TASK_JOB_ID" --format=JobID,State,ExitCode,Elapsed,MaxRSS
+tail -n 80 "$HOME/cp4281-as4/logs/final_test_${TASK_JOB_ID}.log"
+```
+
+Completed output root: `~/cp4281-as4/runs/final_test_1072892/`. The final summary is `result.json`; full scores and curve data are under `evaluation/`. No test data have been regenerated and no new dependencies installed. Keep the frozen candidate unchanged; test results will be reported without tuning or reselection.
+
+Download the existing final run and log in **local PowerShell**:
+
+```powershell
+Set-Location 'D:\NUS CS\Y3 S1\CP4281\assignments\as4'
+New-Item -ItemType Directory -Force 'outputs/part2_training/cluster_runs' | Out-Null
+scp -r soc-cluster:/home/h/hongshan/cp4281-as4/runs/final_test_1072892 'outputs/part2_training/cluster_runs/'
+scp soc-cluster:/home/h/hongshan/cp4281-as4/logs/final_test_1072892.log 'outputs/part2_training/cluster_runs/'
+```
+
+Recompute the saved-error audit and render report figures in **local PowerShell** (fresh output and figure directories required on rerun):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.reporting.analyze_final_test --run-dir outputs/part2_training/cluster_runs/final_test_1072892 --selection reports/part2/final_selection.json --source-archive outputs/part2_training/cluster_source_final_test.zip --log outputs/part2_training/cluster_runs/final_test_1072892.log --output outputs/part2_training/final_test_1072892_analysis --figures reports/part2/figures
+```
+
+Artifacts: [audit](outputs/part2_training/final_test_1072892_analysis/integrity.json), [analysis](outputs/part2_training/final_test_1072892_analysis/analysis.md), [report result record](reports/part2/final_results.json), [rollout curve](reports/part2/figures/rollout_error.png) and [scene comparison](reports/part2/figures/test_by_scene.png). Both figures also have vector PDF copies. Curves and scene plots were visually checked. The audit uses saved error arrays and opens no raw test trajectories; it runs no model inference, training or candidate selection. Original downloaded files and the frozen submission remain unchanged.
+
+Local verification (**PowerShell**, sequential execution; fresh output on rerun):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest tests.test_final_selection tests.test_metrics -v
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.final_test --root outputs/part2_diagnostics/source_data --bundle submission --selection reports/part2/final_selection.json --output outputs/part2_training/final_test_validation_smoke_01 --device cpu --validation-smoke
+```
 
 [metrics.py](learned_sim/metrics.py) implements the assignment formulas; [evaluation.py](learned_sim/evaluation.py) handles true-history windows and autoregressive rollouts. [evaluate.py](scripts/evaluate.py) loads the unchanged assignment Dataset, evaluates a supplied checkpoint, and writes scores plus reproducibility records. Evaluation helpers are development code and are not copied into the inference submission.
 
@@ -1106,11 +1516,11 @@ Extrapolate the previous two true poses with gravity `(0, -10)` and `dt=1/60`, u
 
 #### One-frame error E1 (a ratio, no unit)
 
-Compute the ratio of total model error to total baseline error, including resting objects and windows with zero baseline error. An all-zero denominator is reported as undefined, without adding an arbitrary epsilon. Draw 20,000 `(episode,t)` pairs uniformly with `t=9..298`. Our reproducible local protocol uses independent draws with replacement, seed 4281 and saved pairs; it does not claim to reproduce the hidden grader's unknown random seed. Pair selection is independent of model history. Own trained-model test result: pending.
+Compute the ratio of total model error to total baseline error, including resting objects and windows with zero baseline error. An all-zero denominator is reported as undefined, without adding an arbitrary epsilon. Draw 20,000 `(episode,t)` pairs uniformly with `t=9..298`. Our reproducible local protocol uses independent draws with replacement, seed 4281 and saved pairs; it does not claim to reproduce the hidden grader's unknown random seed. Pair selection is independent of model history. Verified own-test E1 from job 1072892: **0.3214523522**.
 
 #### Rollout error ER (% of the arena width)
 
-Initialize with the model's history immediately before frame 10 and make 290 autoregressive predictions through frame 299. Average scene error over time for each episode, divide by the 8 m arena width and multiply by 100; ER is the median of these episode percentages. Per-frame mean/median curves are saved separately and must not be substituted for the median of episode time means. Curve times use seconds from episode frame 0. Own trained-model test result and final report curve: pending.
+Initialize with the model's history immediately before frame 10 and make 290 autoregressive predictions through frame 299. Average scene error over time for each episode, divide by the 8 m arena width and multiply by 100; ER is the median of these episode percentages. Per-frame mean/median curves are saved separately and must not be substituted for the median of episode time means. Curve times use seconds from episode frame 0. Verified own-test ER from job 1072892: **12.19372345%** across 5,000 episodes; the report curve is saved under `reports/part2/figures/rollout_error.pdf` and `.png`.
 
 #### What the grader passes to `step()`
 
@@ -1120,7 +1530,15 @@ The evaluator passes only `history`, `mask` and scene copies with `traj=None`. H
 
 Submit `submission/` containing `predict.py`, weights, and `requirements.txt`, plus a report of at most four pages covering the model, training, E1, ER, and rollout error curve.
 
-Final packaging and reproduction commands, and report path: pending.
+The final step-26,000 bundle is frozen in root `submission/`, copied byte-for-byte from the audited GPU bundle. It contains `predict.py`, `model.py`, `contact_features.py`, `attachments.py`, `__init__.py`, `requirements.txt` and `model.pt`; the model has 90,380 parameters and history 2. Dependencies remain NumPy and PyTorch with the tested package constraints. The selection manifest is tracked separately at `reports/part2/final_selection.json` and is not required by inference. Dataset generation and training code are not copied into the bundle.
+
+The one-time local freeze was executed before formal test access (**PowerShell**, refuses existing destinations):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.freeze_submission --interface-run outputs/part2_training/cluster_runs/interface_1069611
+```
+
+Final own-test scores, original-result audit and rollout-error figures are complete. The English Part 2 report of at most four pages and final hand-in review remain pending. Do not rerun the freeze command over the existing submission; retain the original validated bundle and manifest.
 
 ## Grading
 

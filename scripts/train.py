@@ -23,6 +23,7 @@ from learned_sim.predict import Simulator
 from learned_sim.training import SceneFeatureCache, particle_mse
 from learned_sim.training import predict_for_loss
 from learned_sim.training_inventory import inspect_training_splits
+from learned_sim.training_control import ValidationCheckpoints, learning_rate
 from rigid_sim.paths import PROJECT_ROOT
 from rigid_sim.rigid_data import RigidBodyDataset, collate
 
@@ -61,6 +62,8 @@ def run(args):
         raise ValueError('Pilot runs use the complete train split, with at most 5000 updates.')
     if args.rollout_every and args.rollout_every % args.validate_every != 0:
         raise ValueError('rollout-every must be a multiple of validate-every, or zero to disable.')
+    lr_config = {'schedule': args.lr_schedule, 'minimum': args.min_lr, 'decay_start': args.lr_decay_start}
+    learning_rate(1, args.steps, args.lr, **lr_config)  # Validate before opening data/creating output.
     started = time.perf_counter()
     meta_path = args.root / 'meta.json'
     meta = json.loads(meta_path.read_text(encoding='utf-8'))
@@ -114,10 +117,12 @@ def run(args):
     generator = torch.Generator().manual_seed(args.seed + 1)
     sampled_index_digest = hashlib.sha256()
     cache = SceneFeatureCache()
-    source_paths = ('scripts/train.py', 'cluster/train_smoke.sbatch', 'cluster/train_pilot.sbatch',
+    source_paths = ('scripts/train.py', 'scripts/lr_ablation.py', 'cluster/train_smoke.sbatch',
+                    'cluster/train_pilot.sbatch', 'cluster/train_lr_comparison.sbatch',
                     'learned_sim/training.py', 'learned_sim/model.py', 'learned_sim/contact_features.py',
                     'learned_sim/attachments.py',
                     'learned_sim/training_inventory.py',
+                    'learned_sim/training_control.py',
                     'learned_sim/predict.py', 'learned_sim/evaluation.py', 'learned_sim/metrics.py',
                     'rigid_sim/rigid_data.py', 'rigid_sim/particles.py', 'rigid_sim/parameters.py')
     manifest = {
@@ -126,6 +131,8 @@ def run(args):
         'train_episodes_loaded': loaded_train, 'train_episodes_used': len(train.episodes),
         'val_episodes_used': val_limit, 'test_loaded': False,
         'steps': args.steps, 'batch_size': args.batch_size, 'lr': args.lr,
+        'lr_schedule': args.lr_schedule, 'min_lr': args.lr/10 if args.min_lr is None else args.min_lr,
+        'lr_decay_start': args.lr_decay_start,
         'validate_every': args.validate_every, 'val_windows': args.val_windows,
         'rollout_every': args.rollout_every, 'rollout_episodes': args.rollout_episodes,
         'data_loading_seconds': data_loading_seconds, 'training_inventory': inventory,
@@ -149,6 +156,7 @@ def run(args):
         properties = torch.cuda.get_device_properties(device)
         manifest.update(gpu=properties.name, gpu_capacity_gib=properties.total_memory / 1024**3)
     args.output.mkdir(parents=True, exist_ok=False)
+    checkpoints = ValidationCheckpoints(args.output, inference_settings)
     (args.output / 'run.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
     save_checkpoint(model, args.output / 'initial', **inference_settings)
     validation_started = time.perf_counter()
@@ -172,6 +180,9 @@ def run(args):
     with log_path.open('w', encoding='utf-8') as handle:
         for step in range(1, args.steps + 1):
             update_started = time.perf_counter()
+            current_lr = learning_rate(step, args.steps, args.lr, **lr_config)
+            for group in optimizer.param_groups:
+                group['lr'] = current_lr
             sampled_indices = torch.randint(len(train), (args.batch_size,), generator=generator)
             sampled_index_digest.update(sampled_indices.numpy().tobytes())
             indices = sampled_indices.tolist()
@@ -192,7 +203,7 @@ def run(args):
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1., error_if_nonfinite=True)
             optimizer.step()
             record = {'step': step, 'loss_cm2': loss.item(),
-                      'particle_rms_mm': mse_m2.detach().sqrt().item() * 1000}
+                      'particle_rms_mm': mse_m2.detach().sqrt().item() * 1000, 'learning_rate': current_lr}
             # The scalar transfers above wait for the CUDA work in this update.
             duration = time.perf_counter() - update_started
             update_seconds += duration
@@ -205,21 +216,21 @@ def run(args):
                               'split': 'train', 'seed': args.seed, 'optimizer_steps': step,
                               'purpose': args.purpose, 'episodes_used': len(train.episodes)}
                 provenance.update(train_through_correction=args.train_through_correction,
-                                  inference_settings=inference_settings)
-                save_checkpoint(model, args.output / 'latest', training=provenance, **inference_settings)
+                                  inference_settings=inference_settings, learning_rate=current_lr,
+                                  lr_schedule=args.lr_schedule)
+                snapshot = checkpoints.snapshot(model, step, provenance)
                 validation_started = time.perf_counter()
-                validation, _ = evaluate_one_frame(Simulator(str(args.output / 'latest'), str(device)), val,
+                validation, _ = evaluate_one_frame(Simulator(str(snapshot.parent), str(device)), val,
                                                    windows=args.val_windows, seed=args.seed,
                                                    batch_size=args.batch_size, max_episodes=val_limit)
                 validation_seconds += time.perf_counter() - validation_started
                 record['val_e1'] = validation['e1']
                 if validation['e1'] < best_e1:
                     best_e1, best_step = validation['e1'], step
-                    save_checkpoint(model, args.output / 'best', training=provenance, **inference_settings)
                 if args.rollout_every and step % args.rollout_every == 0:
                     rollout_started = time.perf_counter()
                     try:
-                        current, _ = evaluate_rollout(Simulator(str(args.output / 'latest'), str(device)),
+                        current, _ = evaluate_rollout(Simulator(str(snapshot.parent), str(device)),
                                                       rollout_data(), batch_size=min(args.batch_size, args.rollout_episodes),
                                                       max_episodes=args.rollout_episodes)
                         record.update(val_er_percent=current['er_percent'], val_rollout_status='complete',
@@ -228,6 +239,8 @@ def run(args):
                         record.update(val_rollout_status='FAIL', val_rollout_error=str(error))
                     record['val_rollout_seconds'] = time.perf_counter() - rollout_started
                     validation_seconds += record['val_rollout_seconds']
+                checkpoints.select(step, validation['e1'], er_percent=record.get('val_er_percent'),
+                                   rollout_status=record.get('val_rollout_status'))
             record['elapsed_seconds'] = time.perf_counter() - started
             records.append(record)
             handle.write(json.dumps(record) + '\n')
@@ -252,6 +265,11 @@ def run(args):
         'train_through_correction': args.train_through_correction, 'inference_settings': inference_settings,
         'initial_parameters_sha256': manifest['initial_parameters_sha256'],
         'best_val_e1': best_e1, 'best_step': best_step,
+        'best_val_er_percent': checkpoints.best_er['er_percent'] if checkpoints.best_er else None,
+        'best_er_step': checkpoints.best_er['step'] if checkpoints.best_er else None,
+        'best_er_checkpoint': str((args.output/'best_er'/'model.pt').resolve()) if checkpoints.best_er else None,
+        'retained_validation_snapshots': len(checkpoints.steps),
+        'lr_schedule': args.lr_schedule, 'last_learning_rate': records[-1]['learning_rate'],
         'improved_over_initial': best_e1 < initial['e1'],
         'training_window_indices_sha256': sampled_index_digest.hexdigest(),
         'validation_windows': args.val_windows, 'validation_episodes': val_limit,
@@ -286,6 +304,9 @@ def main():
     parser.add_argument('--steps', type=int, default=200)
     parser.add_argument('--batch-size', type=int, default=128)
     parser.add_argument('--lr', type=float, default=3e-4)
+    parser.add_argument('--lr-schedule', choices=('constant', 'cosine'), default='constant')
+    parser.add_argument('--min-lr', type=float, help='Cosine endpoint; defaults to one tenth of the initial rate.')
+    parser.add_argument('--lr-decay-start', type=int, default=0, help='Number of flat-rate updates before cosine decay.')
     parser.add_argument('--contact-mode', choices=('none', 'zeros', 'geometry'), default='none')
     parser.add_argument('--position-correction', choices=('none', 'attachments'), default='none',
                         help='Inference/checkpoint correction, also used for validation and model selection.')
