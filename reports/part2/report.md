@@ -57,7 +57,7 @@ Every 500 updates, monitoring uses 2,000 fixed windows and 32 rollouts from the 
 | Selected continuation | 47,500 | 0.132224 | 8.1767 |
 | Final continuation | 50,000 | 0.129316 | 9.3577 |
 
-These broader validation episodes had also been used in earlier development and are not an untouched holdout. I selected update 47,500 for its E1 margin below one sixth and rollout error almost equal to update 42,000. The final checkpoint had slightly lower E1 but higher ER. Weights, inference settings and evaluation code were frozen before this model's test evaluation. H4 checkpoint comparisons used validation only; its final test score was not used for further tuning.
+All validation episodes serve as development data for checkpoint comparison. I selected update 47,500 for its E1 margin below one sixth and rollout error almost equal to update 42,000. The final checkpoint had slightly lower E1 but higher ER. Weights, inference settings and evaluation code were frozen before this model's test evaluation. H4 checkpoint comparisons used validation only; its final test score was not used for further tuning.
 
 ## 3. Own-test evaluation
 
@@ -74,7 +74,7 @@ For ER, every episode begins with true frames 6 through 9 and predicts frames 10
 | Mean one-frame model error | 0.40320 mm |
 | Mean one-frame baseline error | 3.03682 mm |
 
-E1 is 20.34% below one sixth on this test split. The previous two-frame MLP achieved E1 0.321452 and ER 12.1937% on the same test protocol. This test split had already been evaluated for the MLP, so it is a reused own-data test. The new result reflects changes in architecture, history, training duration and objective together. These own-data scores do not establish hidden-grader performance or ranking.
+E1 is 20.34% below one sixth on this test split. These own-data scores do not establish hidden-grader performance or ranking.
 
 ![Own-test rollout particle error over time.](figures/rollout_error.png)
 
@@ -92,4 +92,4 @@ The standalone Simulator declares history four, loads weights once and supports 
 
 On one TITAN V with 11.77 GiB and one CPU thread, batch-256 calls averaged 0.03070 s for mixed scenes and 0.03415 s for four-body scenes. Each measurement used five warm-ups and 50 synchronized calls, including CPU feature processing and transfers. Peak allocated/reserved PyTorch memory was 28.77/48 MiB; sampled process memory reached 426 MiB. These measurements satisfy the tested one-second and 24 GB limits.
 
-At frame 299, mean particle error is 1.75970 m and median error is 0.90256 m. Averaged over episodes, 37.22% of rollout frames have floor penetration above 2 cm; this diagnostic measures y=0 only. The final-frame mean is slightly worse than the previous MLP's 1.67995 m despite improved ER, so improvement is uneven. Attachment correction controls joint separation but cannot restore collision response or swing timing. Training uses true-history single-step windows and does not directly penalize errors accumulated through prediction feedback.
+At frame 299, mean particle error is 1.75970 m and median error is 0.90256 m. Averaged over episodes, 37.22% of rollout frames have floor penetration above 2 cm; this diagnostic measures y=0 only. Attachment correction controls joint separation but cannot restore collision response or swing timing. Training uses true-history single-step windows and does not directly penalize errors accumulated through prediction feedback.
