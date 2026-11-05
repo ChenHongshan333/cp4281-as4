@@ -4,7 +4,7 @@
 
 Project log following the structure of [assignment.md](assignment.md). As work progresses, record verified reproduction commands, artifact paths, and results needed for the reports in the relevant sections.
 
-Status: the formal 100,000-episode dataset is complete and all 100 shards passed audit. Part 1 has an English Markdown report draft and figures, with final three-page layout pending. Part 2 training, model selection, standalone/GPU interface checks and final own-test evaluation are complete: E1 0.32145235, ER 12.19372345%. The frozen step-26,000 model is in `submission/`. The [English Part 2 Markdown draft](reports/part2/report.md) now covers model design, training, own-test metrics, runtime and limitations, with two figures; final review and four-page layout remain pending. See [submission readiness review](reports/part2/requirements_check.md). Continue to subsequent sections only when the user requests the next step.
+Status: the formal 100,000-episode dataset is complete and all 100 shards passed audit. Part 1 has an English Markdown report draft and figures, with final three-page layout pending. The original Part 2 MLP remains in `submission/`, with own-test E1 0.32145235 and ER 12.19372345%. The improved H4 interaction model at step 47,500 is now frozen separately after validation and standalone/GPU checks: validation E1 0.132224, ER 8.176677%. Final own-test job 1079455 and the downloaded-artifact audit are complete: E1 0.13276947, ER 7.99563323%. The [English Part 2 Markdown draft](reports/part2/report.md) and [submission readiness review](reports/part2/requirements_check.md) now describe H4 and verified final results. Final four-page layout and hand-in bundle reconciliation remain pending. Continue to subsequent sections only when the user requests the next step.
 
 Repository layout:
 
@@ -32,7 +32,7 @@ Restructure validation: all 63 tests and 12 CLI help checks passed. Seven accept
 
 ## The idea: rigid bodies as particles
 
-Deterministic rigid-body particles and positive moment-matching masses are implemented in section 1.4. The frozen Part 2 model predicts rigid-body poses using an MLP with geometry features; particle positions define its training loss and evaluation metrics.
+Deterministic rigid-body particles and positive moment-matching masses are implemented in section 1.4. The selected H4 Part 2 model predicts rigid-body poses using shared body encoders and message passing; particle positions define its training loss and evaluation metrics. The original MLP is retained separately.
 
 ## Conventions
 
@@ -1196,7 +1196,7 @@ Local reproduction (**PowerShell**, use fresh output paths):
 & 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest tests.test_predict -v
 ```
 
-**Interaction H4 standalone candidate: local CPU PASS; GPU job 1078973 PASS, original download/audit pending.** The step-47,500 distance-trained candidate from `distance_val_1078497` is packaged separately, retaining the original MLP submission. Its broader-validation scores are E1 0.132224 and ER 8.176677%; these remain development scores. History is four and the network has 80,451 parameters.
+**Interaction H4 standalone candidate: local CPU PASS; GPU job 1078973 PASS; downloaded artifacts verified.** The step-47,500 distance-trained candidate from `distance_val_1078497` is packaged separately, retaining the original MLP submission. Its broader-validation scores are E1 0.132224 and ER 8.176677%; these remain development scores. History is four and the network has 80,451 parameters.
 
 `scripts/package_interaction_submission.py` exports only the scene encoder, interaction model and Simulator inference definitions from their ASTs. Executable definitions are checked for AST identity; only the Simulator class name changes. Training loaders, checkpoint writers and legacy MLP imports are omitted. Contact/attachment helpers and requirements are copied unchanged, and trained weights are copied byte-for-byte. The seven bundle files are `predict.py`, `model.py`, `contact_features.py`, `attachments.py`, `__init__.py`, `requirements.txt` and `model.pt`. Existing destinations are refused; no root submission is replaced.
 
@@ -1229,9 +1229,9 @@ TASK_JOB_ID=$(sbatch --parsable cluster/check_interaction_interface.sbatch) &&
 printf 'Submitted H4 interface job %s\n' "$TASK_JOB_ID"
 ```
 
-Log: `~/cp4281-as4/logs/interaction_interface_JOBID.log`; results: `~/cp4281-as4/runs/interaction_interface_JOBID/`, including `prepared/submission/`, `interface.json` and `comparison.json`. Source-only upload contains no weights/data; the broader-validation run supplies the candidate weights. Download verification and subsequent candidate freezing/final evaluation remain pending.
+Log: `~/cp4281-as4/logs/interaction_interface_JOBID.log`; results: `~/cp4281-as4/runs/interaction_interface_JOBID/`, including `prepared/submission/`, `interface.json` and `comparison.json`. Source-only upload contains no weights/data; the broader-validation run supplies the candidate weights. Download verification is complete; candidate freezing and final evaluation remain pending.
 
-Job **1078973** reports `COMPLETED`, exit `0:0`, elapsed **21 seconds**, on xgpd0 / NVIDIA TITAN V (11.77 GiB), according to the supplied Slurm/log output. The isolated worker reports PASS, history four and GPU limits certified. Mixed batch-256 mean is **0.030704 s** and all-four-body batch-256 mean is **0.034147 s**, each over 50 measured calls after five warm-ups. Peak allocator allocation/reservation is **28.77 / 48 MiB**; sampled process memory peaks at **426 MiB**, below 24 GiB. Development-versus-exported GPU prediction differences are at most 4.77e-7 across the shown fixtures. Input/mask/scene immutability, poisoned padding, interleaved calls, batch reordering and ten feedback steps pass while project/physics-engine imports are blocked. These are interface/runtime checks, not a hidden-grader score. Original artifact verification remains pending.
+Job **1078973** reports `COMPLETED`, exit `0:0`, elapsed **21 seconds**, on xgpd0 / NVIDIA TITAN V (11.77 GiB). Downloaded reports and the terminal log agree. The isolated worker reports PASS, history four and GPU limits certified. Mixed batch-256 mean is **0.030704 s** and all-four-body batch-256 mean is **0.034147 s**, each over 50 measured calls after five warm-ups. Peak allocator allocation/reservation is **28.77 / 48 MiB**; sampled process memory peaks at **426 MiB**, below 24 GiB. Development-versus-exported GPU prediction differences are at most 4.77e-7 across the shown fixtures. Input/mask/scene immutability, poisoned padding, interleaved calls, batch reordering and ten feedback steps pass while project/physics-engine imports are blocked. These are interface/runtime checks, not a hidden-grader score.
 
 The cluster report has `original_submission_present=false` and `original_submission_matches_frozen_manifest=false`: the cluster had no root submission before this task. Its before/after state is unchanged. These flags do not indicate a failed candidate check or removal of the local fallback submission. The supplied log reports no test access and no promotion.
 
@@ -1241,6 +1241,14 @@ Download originals (**local PowerShell**):
 New-Item -ItemType Directory -Force 'outputs/part2_training/cluster_runs' | Out-Null
 scp -r soc-cluster:~/cp4281-as4/runs/interaction_interface_1078973 'outputs/part2_training/cluster_runs/'
 scp soc-cluster:~/cp4281-as4/logs/interaction_interface_1078973.log 'outputs/part2_training/cluster_runs/'
+```
+
+The downloaded seven-file bundle, source/fixture/launch hashes, saved predictions and broader-validation weight identity passed local audit. Weight SHA-256 is `82ed8e02f0f7292de32b99419b04c4acb7bed1ebe8ff9cd08e77b0a087709fad`. The actual downloaded bundle also passed a fresh isolated CPU replay; its maximum absolute difference from the saved GPU predictions is 4.77e-7. The original root submission and frozen selection remain unchanged. Audit: `outputs/part2_training/interaction_interface_1078973_analysis/audit.json`. This step performed no training, test access or submission replacement.
+
+Reproduce the download audit with a fresh output directory (**local PowerShell**):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.audits.check_downloaded_interaction_interface --interface-run outputs/part2_training/cluster_runs/interaction_interface_1078973 --validation-run outputs/part2_training/cluster_runs/distance_val_1078497 --output outputs/part2_training/interaction_interface_1078973_analysis_repeat
 ```
 
 ### 2.2 Rules
@@ -1752,7 +1760,65 @@ For step 47,500, mean particle error is 0.03253 mm on resting-labelled windows a
 
 ### 2.3 Metrics
 
-Status: metric implementation, frozen-model own-test evaluation and downloaded-result audit complete. Job 1072892's saved E1/ER arrays, grouped metrics and CSV curve were recomputed locally; weights, selection, archived sources and terminal log agree. Report figures are generated and visually checked. The English report draft is complete; final layout remains pending.
+Status: metric implementation and the original MLP's own-test evaluation/audit are complete. The improved H4 candidate is frozen separately, with a validation-only end-to-end smoke check passed; final own-test job 1079455 and the downloaded-artifact audit are complete. Report figures and prose now describe H4; the original MLP report and figures are archived.
+
+**Frozen H4 candidate, before final own-test access.** [final_selection_interaction.json](reports/part2/final_selection_interaction.json) fixes history four, step 47,500, attachment correction at 5 mm, all seven bundle hashes, evaluator source hashes and the test protocol. Weight SHA-256 is `82ed8e02f0f7292de32b99419b04c4acb7bed1ebe8ff9cd08e77b0a087709fad`. The frozen copy is `outputs/part2_submission/interaction_h4_47500/submission/`. The original root `submission/` and `final_selection.json` are retained unchanged. Selection uses validation only: E1 0.132224 and ER 8.176677% on 100,000 windows / 4,800 episodes. No test-based checkpoint selection will follow.
+
+`scripts/final_test_interaction.py` rejects changed bundle/evaluator files before reading test data. `scripts/evaluate_frozen_bundle.py` reuses the existing metric runner, replacing its development model constructor with `Simulator` imported from the actual frozen package. The runner's legacy source list includes unused development inference imports; the actual seven-file inference closure is recorded separately. Formal scope is 20,000 windows, seed 4281, batch 256 and all 5,000 test rollouts over frames 10..299, with no inference overrides. Results retain an exact bundle/selection copy, raw errors, curves, diagnostics and provenance.
+
+Three integrity tests passed, including corrupted-weight rejection before dataset access and changed protocol/evaluator guards. A CPU validation-only smoke run (64 windows / eight episodes, 290 feedback steps each) completed through the final entry point using the exported bundle. Its small-scope scores are plumbing checks, not final results. The Slurm script passed Bash syntax checking; it requests one GPU, one CPU, 8 GB host RAM and 30 minutes. No new dependencies or training are needed.
+
+Preparation commands (**local PowerShell**, existing environment; freeze requires fresh paths):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.freeze_interaction_submission --interface-run outputs/part2_training/cluster_runs/interaction_interface_1078973 --validation-run outputs/part2_training/cluster_runs/distance_val_1078497 --audit outputs/part2_training/interaction_interface_1078973_analysis/audit.json --output outputs/part2_submission/interaction_h4_47500/submission --selection reports/part2/final_selection_interaction.json
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest tests.test_frozen_interaction -v
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.final_test_interaction --root outputs/part2_diagnostics/source_data --bundle outputs/part2_submission/interaction_h4_47500/submission --selection reports/part2/final_selection_interaction.json --output outputs/part2_training/final_test_h4_validation_smoke_repeat --device cpu --validation-smoke
+```
+
+The freeze above has already completed; do not rerun it over the existing paths. Upload only the prepared source archive (**local PowerShell**):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.package_cluster --output outputs/part2_training/cluster_source_final_test_h4.zip
+scp 'outputs/part2_training/cluster_source_final_test_h4.zip' soc-cluster:~/cp4281-as4/cluster_source_final_test_h4.zip
+```
+
+Submit once (**cluster terminal**); the existing GPU-checked bundle is read from job 1078973:
+
+```bash
+cd "$HOME/cp4281-as4/repo"
+"$HOME/cp4281-as4/.venv/bin/python" -B -m zipfile -e "$HOME/cp4281-as4/cluster_source_final_test_h4.zip" .
+mkdir -p "$HOME/cp4281-as4/logs" "$HOME/cp4281-as4/.tmp"
+bash -n cluster/final_test_interaction.sbatch &&
+TASK_JOB_ID=$(sbatch --parsable cluster/final_test_interaction.sbatch) &&
+printf 'Submitted H4 final-test job %s\n' "$TASK_JOB_ID"
+```
+
+Log: `~/cp4281-as4/logs/final_test_h4_JOBID.log`; results: `~/cp4281-as4/runs/final_test_h4_JOBID/`. An empty queue is not evidence of failure: inspect `sacct` and the log instead of resubmitting. The historical MLP results below are retained for provenance.
+
+**H4 final own-test job 1079455: completed; downloaded originals verified.** The supplied Slurm output reports `COMPLETED`, exit `0:0`, elapsed **5m38s**, on xgpd0 / NVIDIA TITAN V. All **20,000 E1 windows** and **5,000 autoregressive rollouts** completed. Reported scores are **E1 = 0.1327694676** and **ER = 7.99563323%**. The terminal weight and selection hashes match the frozen H4 manifest (`82ed8e02...` / `f47449b2...`). E1 is about 20.3% below 1/6 on our test split. These are own-test results, not hidden-grader scores; no tuning or reselection follows. The downloaded originals now pass the saved-error and provenance audit; report figures are generated and visually checked.
+
+Download (**local PowerShell**, from the project root):
+
+```powershell
+New-Item -ItemType Directory -Force 'outputs/part2_training/cluster_runs' | Out-Null
+scp -r soc-cluster:~/cp4281-as4/runs/final_test_h4_1079455 'outputs/part2_training/cluster_runs/'
+scp soc-cluster:~/cp4281-as4/logs/final_test_h4_1079455.log 'outputs/part2_training/cluster_runs/'
+```
+
+The local audit verified the pre-test selection, local/downloaded seven-file bundles, frozen evaluator, source archive, launch script and final terminal JSON. It reproduced the seeded 20,000 window pairs, E1 totals, all 5,000 episode ER values, rollout mean/median curves, CSV values, grouped scene metrics and saved example error traces. Recorded test-shard hashes match before/after evaluation; raw test shards were not downloaded or independently rehashed locally. No inference, training, test-based reselection or root-submission replacement occurred. The original MLP selection and root bundle still match their hashes.
+
+Verified results: [final_results_interaction.json](reports/part2/final_results_interaction.json). Mean one-frame particle error is **0.40320 mm**, versus baseline **3.03682 mm**. E1 is **20.34% below 1/6** on this own test split. Continuous prediction remains imperfect: final-frame mean error is **1.75970 m**, median **0.90256 m**, and the mean fraction of frames with floor penetration above 2 cm is **37.22%**. The floor diagnostic measures y=0 rather than every contact. Lower ER does not imply every rollout statistic improves; the original MLP's mean final-frame error was 1.67995 m. Scene E1 is 0.20952 for articulated and 0.17080 for pinned, although the aggregate E1 is below 1/6. The threshold applies to the aggregate score.
+
+Audit and figures: `outputs/part2_training/final_test_h4_1079455_analysis/` and `outputs/part2_training/final_test_h4_1079455_figures/`. Both rollout and per-scene figures are saved as PNG/vector PDF and visually checked. Reproduce with fresh outputs (**local PowerShell**):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.reporting.analyze_final_test_interaction --run-dir outputs/part2_training/cluster_runs/final_test_h4_1079455 --selection reports/part2/final_selection_interaction.json --source-archive outputs/part2_training/cluster_source_final_test_h4.zip --log outputs/part2_training/cluster_runs/final_test_h4_1079455.log --output outputs/part2_training/final_test_h4_1079455_analysis_repeat --figures outputs/part2_training/final_test_h4_1079455_figures_repeat
+```
+
+The English Part 2 report and readiness checklist have now been updated for H4 and the verified results. The original MLP report and figures are retained under reports/part2/archive/mlp/. Final layout and hand-in packaging remain separate steps.
+
+
 
 **Frozen-model own-test evaluation: job 1072892 completed; original files verified.** Slurm reports `COMPLETED`, exit `0:0`, elapsed **3 min 31 s**, on xgpd1 / TITAN V. Recomputed final results are **E1 = 0.3214523522**, **ER = 12.19372345%**, with all 20,000 E1 windows and 5,000 rollouts completed. The weight and selection hashes match the pre-test freeze and local root submission. E1 is below 1/3 on our test split; this does not establish hidden-grader points. The five recorded test-shard hashes agree before/after evaluation; raw test shards were not downloaded or independently rehashed during local analysis. [final_selection.json](reports/part2/final_selection.json) records the step-26,000 weight SHA-256 `572d0e3fe478ace75a39be1a91628c76ec286bf7245149af9b178adc4a110b5f`, all seven bundle hashes and the evaluation protocol. Selection uses validation results and the completed interface check. The step-30,000 alternative is retained for provenance but will not be scored on test for model selection.
 
@@ -1895,19 +1961,17 @@ The evaluator passes only `history`, `mask` and scene copies with `traj=None`. H
 
 ### 2.4 What to submit
 
-Submit `submission/` containing `predict.py`, weights, and `requirements.txt`, plus a report of at most four pages covering the model, training, E1, ER, and rollout error curve.
+Submit a submission/ folder containing predict.py, trained weights and requirements.txt, plus a report of at most four pages describing the model, training, own-test E1/ER and rollout error against time.
 
-[Submission readiness review](reports/part2/requirements_check.md): required model files, experiment records, test results and figures are available. The [Part 2 report Markdown draft](reports/part2/report.md) is complete; final content review, four-page layout and the Part 1 report's final three-page layout remain. No further data generation or training is needed to finish these reports. Upload naming, archive rules and deadline are on the course page, not specified in `assignment.md`.
+The [English Part 2 report](reports/part2/report.md) now describes the frozen H4 interaction model: shared 96-dimensional body embeddings, three rounds of message passing, four-frame history and 80,451 parameters. It covers the 40,000-update squared-distance phase followed by 7,500 ordinary-distance updates, LR phases, validation-only checkpoint selection, exact test protocol and verified E1 **0.13276947** / ER **7.99563323%**. The two displayed equations define residual pose prediction and the two training objectives. It includes rollout and per-scene plots, measured runtime/memory, floor penetration and uneven rollout improvement. Reuse of validation/test data is disclosed. Approximately 1,400 words does not establish the required four-page limit.
 
-The final step-26,000 bundle is frozen in root `submission/`, copied byte-for-byte from the audited GPU bundle. It contains `predict.py`, `model.py`, `contact_features.py`, `attachments.py`, `__init__.py`, `requirements.txt` and `model.pt`; the model has 90,380 parameters and history 2. Dependencies remain NumPy and PyTorch with the tested package constraints. The selection manifest is tracked separately at `reports/part2/final_selection.json` and is not required by inference. Dataset generation and training code are not copied into the bundle.
+The report's two figure links resolve to H4 test job 1079455's audited, visually checked PNGs; matching vector PDFs are retained. The previous MLP report, readiness checklist, result/selection records and four figure files are preserved under reports/part2/archive/mlp/. Existing top-level final_selection.json / final_results.json still refer to MLP; H4 uses final_selection_interaction.json / final_results_interaction.json.
 
-The one-time local freeze was executed before formal test access (**PowerShell**, refuses existing destinations):
+[Submission readiness review](reports/part2/requirements_check.md) distinguishes completed content/runtime checks from remaining layout and packaging work. The frozen H4 bundle is outputs/part2_submission/interaction_h4_47500/submission/, identical to the tested standalone package. It contains seven files: predict.py, model.py, contact_features.py, attachments.py, __init__.py, requirements.txt and model.pt. Runtime dependencies remain NumPy and PyTorch. Root submission/ still holds the original step-26,000 MLP; reconcile the actual hand-in folder with H4 before submission while retaining the fallback. No weights or inference settings changed during report editing.
 
-```powershell
-& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.freeze_submission --interface-run outputs/part2_training/cluster_runs/interface_1069611
-```
+Documentation verification checked model dimensions and features against implementation, training/selection numbers against manifests, test/runtime values against audited originals, and report figure hashes/paths. It also checked preservation of the original MLP report/figures and both frozen bundles. The report prose was reviewed with Humanizer. All 37 recorded consistency checks passed; review record: outputs/part2_training/part2_report_h4_review.json. The final draft has 1,404 whitespace-separated words.
 
-Final own-test scores, original-result audit and rollout-error figures are complete. [report.md](reports/part2/report.md) is the English Part 2 draft: about 1,400 words, three displayed equations, a validation-selection table, own-test results and two figures. Its model dimensions, hyperparameters, data scopes, rounded scores and figure links were checked against the recorded sources; the prose was reviewed with Humanizer. Final layout within four pages and hand-in review remain pending. No report PDF has been generated at this stage. Do not rerun the freeze command over the existing submission; retain the original validated bundle and manifest.
+Remaining work: export and inspect a Part 2 report within four pages, check the final Part 1 report within three pages, then prepare and review the actual H4 hand-in bundle. No final report PDF has been produced in this step. Check course-page upload names, archive rules and deadline separately; assignment.md does not specify them. No further dataset generation or training is required.
 
 ## Grading
 

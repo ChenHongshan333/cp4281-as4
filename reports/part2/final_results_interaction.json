@@ -1,0 +1,179 @@
+{
+  "status": "PASS",
+  "purpose": "final_own_test",
+  "split": "test",
+  "e1": 0.13276946763439162,
+  "er_percent": 7.995633228707449,
+  "weights_sha256": "82ed8e02f0f7292de32b99419b04c4acb7bed1ebe8ff9cd08e77b0a087709fad",
+  "selection_sha256": "f47449b2f9e6ee6c175c72426a033225f7458ed63f9f4bdaf203605dcd1d0793",
+  "e1_windows": 20000,
+  "rollout_episodes": 5000,
+  "pair_sha256": "495097473a10815c4658aa7f76cd5e55bb44a3032c3d791be7ca167d34d8c7ea",
+  "mean_one_frame_error_mm": 0.40319641064712586,
+  "baseline_mean_error_mm": 3.0368157516260528,
+  "e1_margin_below_one_third": 0.2005638656989417,
+  "e1_margin_below_one_sixth": 0.03389719903227503,
+  "e1_relative_margin_below_one_sixth": 0.20338319419365025,
+  "ground_fraction_above_2cm": 0.37221586206896556,
+  "mean_final_frame_error_m": 1.7597020102520018,
+  "median_final_frame_error_m": 0.9025566121006234,
+  "one_frame_by_scene": {
+    "drop": {
+      "windows": 2717,
+      "e1": 0.10874253095027353,
+      "model_mean_error_mm": 0.3107263996128104,
+      "baseline_mean_error_mm": 2.857450501634005
+    },
+    "stack": {
+      "windows": 2824,
+      "e1": 0.09649285552076618,
+      "model_mean_error_mm": 0.2767632318058146,
+      "baseline_mean_error_mm": 2.868225116897411
+    },
+    "chain": {
+      "windows": 3025,
+      "e1": 0.10708708154353397,
+      "model_mean_error_mm": 0.3423351942642395,
+      "baseline_mean_error_mm": 3.1967926413707564
+    },
+    "articulated": {
+      "windows": 2833,
+      "e1": 0.20952048235239093,
+      "model_mean_error_mm": 0.677142235833053,
+      "baseline_mean_error_mm": 3.2318665374880746
+    },
+    "pinned": {
+      "windows": 2857,
+      "e1": 0.17079536309629245,
+      "model_mean_error_mm": 0.5478733931042099,
+      "baseline_mean_error_mm": 3.207776740375119
+    },
+    "ramp": {
+      "windows": 2891,
+      "e1": 0.06501803412458318,
+      "model_mean_error_mm": 0.18696727033241248,
+      "baseline_mean_error_mm": 2.8756217078812067
+    },
+    "collide": {
+      "windows": 2853,
+      "e1": 0.16086765513973314,
+      "model_mean_error_mm": 0.48314077784114795,
+      "baseline_mean_error_mm": 3.0033431979939125
+    }
+  },
+  "rollout_by_scene": {
+    "drop": {
+      "episodes": 680,
+      "er_percent": 5.91887913937178,
+      "median_final_scene_error_m": 0.7105014899238644,
+      "pred_mean_fraction_ground_penetration_above_2cm": 0.5400304259634887,
+      "true_mean_fraction_ground_penetration_above_2cm": 0.0,
+      "episodes_has_hinge": 0,
+      "pred_mean_fraction_hinge_gap_m_above_2cm": null,
+      "true_mean_fraction_hinge_gap_m_above_2cm": null,
+      "episodes_has_pin": 0,
+      "pred_mean_fraction_pin_drift_m_above_2cm": null,
+      "true_mean_fraction_pin_drift_m_above_2cm": null,
+      "true_rest_scene_frames": 74872,
+      "pred_mean_speed_on_true_rest_m_s": 0.3510505529669962
+    },
+    "stack": {
+      "episodes": 720,
+      "er_percent": 8.081264067611876,
+      "median_final_scene_error_m": 0.9369455038729265,
+      "pred_mean_fraction_ground_penetration_above_2cm": 0.6664080459770115,
+      "true_mean_fraction_ground_penetration_above_2cm": 0.0,
+      "episodes_has_hinge": 0,
+      "pred_mean_fraction_hinge_gap_m_above_2cm": null,
+      "true_mean_fraction_hinge_gap_m_above_2cm": null,
+      "episodes_has_pin": 0,
+      "pred_mean_fraction_pin_drift_m_above_2cm": null,
+      "true_mean_fraction_pin_drift_m_above_2cm": null,
+      "true_rest_scene_frames": 125489,
+      "pred_mean_speed_on_true_rest_m_s": 0.3555477074923785
+    },
+    "chain": {
+      "episodes": 753,
+      "er_percent": 8.97319416887182,
+      "median_final_scene_error_m": 0.7768092419672343,
+      "pred_mean_fraction_ground_penetration_above_2cm": 0.00022896918074827129,
+      "true_mean_fraction_ground_penetration_above_2cm": 0.0,
+      "episodes_has_hinge": 547,
+      "pred_mean_fraction_hinge_gap_m_above_2cm": 0.0,
+      "true_mean_fraction_hinge_gap_m_above_2cm": 0.0,
+      "episodes_has_pin": 753,
+      "pred_mean_fraction_pin_drift_m_above_2cm": 0.0,
+      "true_mean_fraction_pin_drift_m_above_2cm": 0.0,
+      "true_rest_scene_frames": 1373,
+      "pred_mean_speed_on_true_rest_m_s": 0.516305449273701
+    },
+    "articulated": {
+      "episodes": 712,
+      "er_percent": 11.638102099240808,
+      "median_final_scene_error_m": 1.8568787639571456,
+      "pred_mean_fraction_ground_penetration_above_2cm": 0.26045137543587754,
+      "true_mean_fraction_ground_penetration_above_2cm": 0.0,
+      "episodes_has_hinge": 712,
+      "pred_mean_fraction_hinge_gap_m_above_2cm": 0.0,
+      "true_mean_fraction_hinge_gap_m_above_2cm": 0.0,
+      "episodes_has_pin": 0,
+      "pred_mean_fraction_pin_drift_m_above_2cm": null,
+      "true_mean_fraction_pin_drift_m_above_2cm": null,
+      "true_rest_scene_frames": 137529,
+      "pred_mean_speed_on_true_rest_m_s": 2.1947774843454546
+    },
+    "pinned": {
+      "episodes": 711,
+      "er_percent": 8.914439577691992,
+      "median_final_scene_error_m": 0.8900099837294213,
+      "pred_mean_fraction_ground_penetration_above_2cm": 0.37134196614772785,
+      "true_mean_fraction_ground_penetration_above_2cm": 0.0,
+      "episodes_has_hinge": 0,
+      "pred_mean_fraction_hinge_gap_m_above_2cm": null,
+      "true_mean_fraction_hinge_gap_m_above_2cm": null,
+      "episodes_has_pin": 711,
+      "pred_mean_fraction_pin_drift_m_above_2cm": 0.0,
+      "true_mean_fraction_pin_drift_m_above_2cm": 0.0,
+      "true_rest_scene_frames": 4182,
+      "pred_mean_speed_on_true_rest_m_s": 0.31579296969438614
+    },
+    "ramp": {
+      "episodes": 712,
+      "er_percent": 6.121833643015016,
+      "median_final_scene_error_m": 0.763414061632916,
+      "pred_mean_fraction_ground_penetration_above_2cm": 0.19852770244091436,
+      "true_mean_fraction_ground_penetration_above_2cm": 0.0,
+      "episodes_has_hinge": 0,
+      "pred_mean_fraction_hinge_gap_m_above_2cm": null,
+      "true_mean_fraction_hinge_gap_m_above_2cm": null,
+      "episodes_has_pin": 0,
+      "pred_mean_fraction_pin_drift_m_above_2cm": null,
+      "true_mean_fraction_pin_drift_m_above_2cm": null,
+      "true_rest_scene_frames": 120141,
+      "pred_mean_speed_on_true_rest_m_s": 0.314994512561128
+    },
+    "collide": {
+      "episodes": 712,
+      "er_percent": 9.161510637487027,
+      "median_final_scene_error_m": 0.9800206476803819,
+      "pred_mean_fraction_ground_penetration_above_2cm": 0.5941786129407207,
+      "true_mean_fraction_ground_penetration_above_2cm": 4.843084075939558e-06,
+      "episodes_has_hinge": 0,
+      "pred_mean_fraction_hinge_gap_m_above_2cm": null,
+      "true_mean_fraction_hinge_gap_m_above_2cm": null,
+      "episodes_has_pin": 0,
+      "pred_mean_fraction_pin_drift_m_above_2cm": null,
+      "true_mean_fraction_pin_drift_m_above_2cm": null,
+      "true_rest_scene_frames": 75031,
+      "pred_mean_speed_on_true_rest_m_s": 0.3463754732802809
+    }
+  },
+  "test_shard_hashes_match_intent": true,
+  "source_archive_and_log_verified": true,
+  "model_or_settings_changed": false,
+  "original_mlp_submission_unchanged": true,
+  "source_archive_sha256": "f013d355ea8b905bf97dea9fdc8e59bb440d32478caaa5f9c129af46d2346c2a",
+  "terminal_log_sha256": "afc6c5392e3755c9caafe2bc14c1ec4b9a28b2e20c54193cdd8c79da1a1d5573",
+  "raw_test_shards_reopened": false,
+  "note": "Recomputed from saved error arrays; raw cluster test shards not downloaded or independently rehashed locally. Own-test score, not hidden-grader score."
+}

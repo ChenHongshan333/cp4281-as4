@@ -1,0 +1,30 @@
+{
+  "status": "verified_final_own_test",
+  "job_id": 1072892,
+  "candidate": "constant30k_best_e1",
+  "optimizer_step": 26000,
+  "history": 2,
+  "e1": 0.32145235224896807,
+  "er_percent": 12.193723453502653,
+  "e1_windows": 20000,
+  "test_episodes": 5000,
+  "seed": 4281,
+  "rollout_start": 10,
+  "rollout_last": 299,
+  "weights_sha256": "572d0e3fe478ace75a39be1a91628c76ec286bf7245149af9b178adc4a110b5f",
+  "selection_sha256": "467d18b1fb063fbbe0689d108f110f854af427365ed2fd5de9c889244158aeac",
+  "mean_one_frame_error_mm": 0.9761915667069125,
+  "baseline_mean_error_mm": 3.0368157516260528,
+  "mean_final_frame_error_m": 1.6799465963824078,
+  "ground_fraction_above_2cm": 0.45702344827586205,
+  "figures": {
+    "reports/part2/figures/rollout_error.png": "f11fbdbdf187c2769de9f68ea281515ad113d955ef26046345e87ebda1b7dd28",
+    "reports/part2/figures/rollout_error.pdf": "a3c573f7aee14bc4f3d88595ce7de855b850d47801285ba6426b623c78afbb75",
+    "reports/part2/figures/test_by_scene.png": "d114f68f2410d45f71759a33e21774ce4aa244ee2da5bc8cbfd264a91c607ffb",
+    "reports/part2/figures/test_by_scene.pdf": "6b4bfe584f2f4ae6c647eba970e9806b80c8e0e269f1f7973ab5009e45b755e4"
+  },
+  "audit": "outputs/part2_training/final_test_1072892_analysis/integrity.json",
+  "analysis_source_sha256": "80b43834d2da29261c78a2e8e907cec57c2f8c1a1708f276f68faaec3f43f4cf",
+  "figures_visually_checked": true,
+  "note": "Model frozen before test and unchanged afterward. Own-test scores, not hidden-grader points."
+}

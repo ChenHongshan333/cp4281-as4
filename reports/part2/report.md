@@ -1,100 +1,95 @@
-# Part 2 — Learned rigid-body simulator
+# Part 2: Learned rigid-body simulator
 
 ## 1. Model and representation
 
-The simulator predicts the next centre-of-mass position and unwrapped angle of each dynamic object from its last two poses and the scene description. I use history length two because it is the shortest history that provides a finite-difference estimate of linear and angular velocity. This keeps the input small; longer histories were not compared in the reported experiments.
+The simulator predicts each dynamic body's next centre-of-mass position and unwrapped angle from four past poses and the scene description. I use a shared body encoder with three rounds of message passing. This lets each body combine its own motion with information about nearby bodies and attachments. In a matched 30,000-update comparison, increasing history from two to four reduced validation E1 from 0.26146 to 0.20290 on the same 20,000 windows from 200 episodes.
 
-Each scene has four dynamic-object slots and up to four static-body slots for the ground, walls and ramp. Boolean masks exclude absent objects from features, predictions and losses. The scene description includes shape geometry, density, friction, restitution, mass, inertia, static poses, hinge anchors and pin locations. Current dynamic poses come from the supplied history. Future trajectories, episode seeds, quality statistics and initial dynamic velocities are not network inputs.
+There are four dynamic slots and up to four static slots for the ground, walls and ramp. Masks remove absent bodies from features, messages, predictions and loss. A shared encoder maps 39 features per body to a 96-dimensional embedding. Its inputs include shape geometry and material properties, mass and inertia, current position and orientation sine/cosine, three consecutive pose differences, and pin information. Static bodies have fixed poses and zero motion differences. Positions are scaled by 4 m; motion differences by 0.02 m and 0.05 rad. Dynamic initial velocities, future trajectories, episode seeds and quality statistics are excluded.
 
-The network combines three groups of features:
+A directed edge from a neighbour to a dynamic body contains both embeddings and 19 relation features: relative pose, contact geometry and relative velocity, hinge anchors and current hinge gap. Contact descriptors include a signed separating-axis gap, proximity, normal direction and relative normal/tangential centre velocity. For separated polygons, this gap is not a general Euclidean distance. A shared message MLP maps 211 inputs to 96 outputs. Messages are weighted by proximity, with full weight for hinges, and summed over valid neighbours. A shared update MLP combines this sum with the body's embedding through a residual update and LayerNorm. The three rounds reuse weights; static embeddings remain fixed.
 
-- Current positions and orientation sine/cosine values, together with differences between consecutive poses. Positions are divided by 4 m; translation and angle differences are scaled by 0.02 m and 0.05 rad.
-- Fixed scene descriptors, including directed hinge relationships and world-space pin targets.
-- Geometric interaction descriptors for each dynamic body against the dynamic and static body slots: pair validity, signed separating-axis gap, proximity, normal direction, relative normal/tangential centre-of-mass velocity and relative angular velocity. These gaps describe contact geometry; for separated polygons they are not general Euclidean distances.
-
-The resulting 564-dimensional vector enters a fully connected network with widths 564–128–128–12 and SiLU activations after the two hidden layers. It has 90,380 trainable parameters. The twelve outputs provide three pose corrections for each of four objects. Predicting rigid-body poses preserves each shape through a single translation and rotation. Particle coordinates are used for the loss and evaluation.
-
-The network corrects the assignment's constant-motion-plus-gravity baseline. For body position x, angle θ and a frame interval of one sixtieth of a second:
+A shared head outputs three corrections per dynamic body. Each MLP has one 96-unit SiLU hidden layer. The complete network has 80,451 trainable parameters. Writing a pose as q, its raw prediction is
 
 $$
 \begin{aligned}
-\widetilde{\mathbf{x}}_{t+1}
-&=2\mathbf{x}_t-\mathbf{x}_{t-1}+\mathbf{g}\Delta t^2,\\
-\widetilde{\theta}_{t+1}&=2\theta_t-\theta_{t-1}.
+\widetilde{\mathbf{q}}_{t+1}
+&=2\mathbf{q}_t-\mathbf{q}_{t-1}
+ +(0,-10\Delta t^2,0),\\
+\widehat{\mathbf{q}}_{t+1}
+&=\widetilde{\mathbf{q}}_{t+1}
++\operatorname{diag}(0.01\,\mathrm{m},0.01\,\mathrm{m},0.05\,\mathrm{rad})
+ f_\phi(\mathcal{H}_t,\mathcal{S}),
+\qquad \Delta t=1/60\,\mathrm{s}.
 \end{aligned}
 $$
 
-Here gravity is 10 m/s² downward. Writing a pose as q, the raw prediction is:
+Here H denotes pose history and S the scene description. The output is unbounded; angles are never wrapped. The output layer starts at zero, so training begins from constant motion plus gravity. Predicting poses preserves rigid shapes; particles define the loss and metrics.
+
+Inference then corrects hinge and pin positions. With predicted angles fixed, a small simultaneous solve minimizes mass-weighted squared translations subject to chosen anchor offsets. Gaps up to 5 mm are retained; larger gap vectors are capped at 5 mm along their original directions. This position correction uses only predicted poses and scene geometry. It provides no collision response and calls no physics engine.
+
+## 2. Training and selection
+
+The Part 1 data contains 90,000 training, 5,000 validation and 5,000 test episodes, each with 300 frames at 60 Hz across seven scene types. Training samples uniformly with replacement from all training episodes, using input-ending frames 3 through 298. These 296 windows per episode support matched two- and four-frame experiments. Targets are the next true poses.
+
+The loss averages particle displacement equally within each body, then equally across dynamic bodies and scenes:
 
 $$
-\widehat{\mathbf{q}}_{t+1}
-=\widetilde{\mathbf{q}}_{t+1}
-+\operatorname{diag}(0.01\,\mathrm{m},\,0.01\,\mathrm{m},\,0.05\,\mathrm{rad})\,f_\phi(\mathbf{z}_t).
-$$
-
-Here z is the concatenated feature vector and φ contains the learned network weights. The linear output is unbounded; the diagonal factors set its scale. Angles are never wrapped. The residual formulation gives the network a free-flight starting point and lets it learn corrections for contacts and attachments.
-
-At inference, a position-only correction also handles hinges and pins. With neural angles fixed, mass-weighted body translations enforce chosen anchor offsets: discrepancies up to 5 mm are retained, while larger discrepancies are capped at that radius along their original directions. The hinge forest and at most one pin give a small simultaneous linear solve. This operation reads only current predictions and scene descriptions. It supplies no collision response and calls no physics engine.
-
-## 2. Training and model selection
-
-My Part 1 dataset contains 90,000 training episodes, 5,000 validation episodes and 5,000 test episodes, each with 300 frames at 60 Hz across the seven scene types. Parameter updates use only the training split. With two history frames and one target frame, each training episode provides 298 windows. Windows are sampled uniformly with replacement from the complete training split.
-
-The loss measures squared distances between corresponding particles under the predicted and true poses. It averages equally over particles within a body, bodies within a scene and scenes within a batch:
-
-$$
-\mathcal{L}=\frac{1}{B}\sum_{s=1}^{B}\frac{1}{D_s}
+\mathcal{L}_r=
+\frac{1}{B}\sum_{s=1}^{B}\frac{1}{D_s}
 \sum_{b=1}^{D_s}\frac{1}{|P_{sb}|}\sum_{p\in P_{sb}}
-\left\|R(\widehat\theta_{sb})p+\widehat{\mathbf{x}}_{sb}
--R(\theta_{sb})p-\mathbf{x}_{sb}\right\|_2^2.
+\left\|
+\frac{R(\widehat{\theta}_{sb})p+\widehat{\mathbf{x}}_{sb}
+      -R(\theta_{sb})p-\mathbf{x}_{sb}}
+     {0.01\,\mathrm{m}}
+\right\|_2^r.
 $$
 
-Here B is batch size, D is the number of dynamic bodies and P contains the Part 1 boundary and interior particles. Particle masses do not weight this loss. Local particle means and second moments compute the squared-distance average exactly without expanding every particle in each training batch. For optimization, this value is converted to square centimetres. It is computed on raw network poses; attachment correction is applied during validation and inference. E1 uses unsquared distances.
+P contains the Part 1 boundary and interior particles; particle masses do not weight the loss. The first 40,000 updates use squared distance (r = 2), computed exactly from particle moments. Later updates use ordinary distance (r = 1), computed from masked particle coordinates. This matches the distance used by E1 more closely. Both objectives use raw network poses before attachment correction; validation and inference include the correction. The change also changes gradient magnitudes, so the experiment does not isolate metric alignment from optimization effects.
 
-The final run used AdamW with constant learning rate 0.0003, weight decay 0.000001, gradient-norm clipping at 1 and batch size 128. Seed 4281 controlled initialization and sampling. Training ran for 30,000 optimizer updates on a TITAN V, drawing 3.84 million windows with replacement.
+AdamW uses batch size 128, weight decay 0.000001 and gradient-norm clipping at 1. The learning rate is 0.0003 through update 30,000 and 0.0001 thereafter. Initialization uses seed 4281 and training sampling seed 4282. Continuations restore optimizer moments and random-generator states. The selected checkpoint is update 47,500: 40,000 squared-distance updates followed by 7,500 ordinary-distance updates, totaling 6.08 million sampled windows.
 
-Every 500 updates, validation used the same 2,000 windows from the first 200 validation episodes; rollout monitoring used 32 of those episodes. All 60 checkpoints were retained, with separate best-E1 and best-ER records. Four fixed candidates were subsequently compared on the other 4,800 validation episodes, using 100,000 common single-frame windows and complete rollouts:
+Every 500 updates, monitoring uses 2,000 fixed windows and 32 rollouts from the first 200 validation episodes. Retained candidates also receive comparisons on 20,000 common windows and all 200 rollouts. A broader comparison uses 100,000 windows and all remaining 4,800 validation episodes:
 
-| Candidate | Update | Validation E1 | Validation ER (%) |
+| Objective and checkpoint | Update | Validation E1 | Validation ER (%) |
 |---|---:|---:|---:|
-| Earlier constant-rate run | 10,000 | 0.366666 | 12.4698 |
-| Best monitored E1 | 26,000 | 0.316782 | 12.2543 |
-| Best monitored ER | 21,000 | 0.378522 | 11.5963 |
-| Final update | 30,000 | 0.328611 | 11.6817 |
+| Squared-distance reference | 38,500 | 0.177348 | 8.9093 |
+| Ordinary-distance continuation | 42,000 | 0.141151 | 8.1760 |
+| Selected continuation | 47,500 | 0.132224 | 8.1767 |
+| Final continuation | 50,000 | 0.129316 | 9.3577 |
 
-The 30,000-update model had lower rollout error than the 26,000-update model, but less margin below the E1 threshold of one third. I selected update 26,000 and froze its weights and inference settings before test evaluation. No candidate was selected or retuned using test scores.
+These broader validation episodes had also been used in earlier development and are not an untouched holdout. I selected update 47,500 for its E1 margin below one sixth and rollout error almost equal to update 42,000. The final checkpoint had slightly lower E1 but higher ER. Weights, inference settings and evaluation code were frozen before this model's test evaluation. H4 checkpoint comparisons used validation only; its final test score was not used for further tuning.
 
 ## 3. Own-test evaluation
 
-Evaluation follows section 2.3 of the assignment. Body error is the mean Euclidean distance between corresponding transformed particles; scene error averages equally over dynamic bodies. All metric reductions use float64.
+Body error is the mean Euclidean distance between corresponding particles transformed by predicted and true poses. Scene error averages equally over dynamic bodies. Metric reductions use float64.
 
-For E1, 20,000 episode/time pairs are drawn uniformly with replacement from the full 5,000-episode test split, using seed 4281 and input-ending frames 9–298. Each prediction receives true history. E1 is the ratio of total model error to total baseline error over those same windows, including resting objects. The baseline uses two true frames and gravity.
+E1 uses 20,000 episode/time pairs sampled uniformly with replacement from all 5,000 test episodes, seed 4281, with input-ending frames 9 through 298. Each call receives four true poses. E1 divides total model error by total baseline error on the same windows, including resting objects. The baseline always uses two true frames and gravity.
 
-For ER, each of the 5,000 episodes starts with true frames 8 and 9, followed by 290 predictions through frame 299. Predictions enter the history immediately, without subsequent ground-truth correction. Each episode's mean scene error is divided by the 8 m arena width and converted to percent; ER is the median of these episode scores.
+For ER, every episode begins with true frames 6 through 9 and predicts frames 10 through 299. Predictions enter the four-frame history immediately, with no subsequent true-pose correction. Each episode's mean scene error is divided by the 8 m arena width and converted to percent. ER is the median across the 5,000 episode scores.
 
 | Test quantity | Result |
 |---|---:|
-| E1 | 0.321452 |
-| Rollout ER | 12.1937% |
-| Mean one-frame model error | 0.97619 mm |
+| E1 | 0.132769 |
+| Rollout ER | 7.9956% |
+| Mean one-frame model error | 0.40320 mm |
 | Mean one-frame baseline error | 3.03682 mm |
 
-The model's E1 is below one third on this own-test split, with a margin of 0.01188. These scores describe my dataset and do not establish performance or ranking on the grader's internal episodes.
+E1 is 20.34% below one sixth on this test split. The previous two-frame MLP achieved E1 0.321452 and ER 12.1937% on the same test protocol. This test split had already been evaluated for the MLP, so it is a reused own-data test. The new result reflects changes in architecture, history, training duration and objective together. These own-data scores do not establish hidden-grader performance or ranking.
 
 ![Own-test rollout particle error over time.](figures/rollout_error.png)
 
-*Figure 1. Per-frame mean and median scene particle errors across 5,000 test rollouts. Time is measured from episode frame 0; scored predictions start at frame 10. ER separately takes the median of per-episode time means.*
+*Figure 1. Per-frame mean and median scene errors across 5,000 rollouts, timed from episode frame 0. Scoring starts at frame 10. ER separately uses the median of per-episode time means.*
 
-![Own-test E1 and rollout ER by scene type.](figures/test_by_scene.png)
+![Own-test scores by scene type.](figures/test_by_scene.png)
 
-*Figure 2. Scores grouped by scene type using the same test predictions. The dotted line marks E1 equal to one third. Scene-specific ER values are medians within each type and do not average to overall ER.*
+*Figure 2. Scores grouped by scene type. The dotted line marks E1 = 1/6; this threshold applies to aggregate E1. Group ER values are separate medians and do not average to overall ER.*
 
-Single-frame performance is strongest on ramp and stack scenes, with E1 values 0.19144 and 0.22852. Chain, articulated and pinned scenes have E1 values 0.40400, 0.37819 and 0.39312. Chain nevertheless has the lowest grouped rollout ER, 7.7287%, while collide has the highest, 16.0205%. The two metrics therefore favour different aspects of the motion.
+Ramp has the lowest scene E1, 0.06502. Articulated and pinned scenes remain harder, at 0.20952 and 0.17080. Articulated also has the highest grouped ER, 11.6381%.
 
 ## 4. Runtime and limitations
 
-The standalone submission loads its trained weights once and returns one pose per dynamic object through `Simulator.step()`. It supports batches of 1–256, receives scenes with trajectories removed, and retains no motion information between calls. Runtime dependencies are NumPy and PyTorch; the tested Linux environment used Python 3.12.3, NumPy 1.26.4 and PyTorch 2.7.1+cu126. Independent bundle checks blocked project and common physics-engine imports and tested masks, input preservation, interleaved calls and prediction feedback.
+The standalone Simulator declares history four, loads weights once and supports batches of 1 through 256. Calls receive scenes with trajectories removed and carry no motion information between calls. Dependencies are NumPy and PyTorch; the tested Linux environment used Python 3.12.3, NumPy 1.26.4 and PyTorch 2.7.1+cu126. Isolated checks blocked project and physics-engine imports and tested padding, input preservation, interleaved calls, batch reordering and prediction feedback. Final testing loaded the exported submission itself.
 
-On one TITAN V with 11.77 GiB memory and one CPU thread, batch-256 calls averaged 0.03009 s for mixed scenes and 0.03386 s for four-object scenes. Each measurement used five warm-up and 50 GPU-synchronized calls, including CPU feature processing and transfers. Peak PyTorch allocated/reserved memory was 15.84/26 MiB; process GPU-memory samples reached 404 MiB. These measurements satisfy the tested one-second and 24 GB limits.
+On one TITAN V with 11.77 GiB and one CPU thread, batch-256 calls averaged 0.03070 s for mixed scenes and 0.03415 s for four-body scenes. Each measurement used five warm-ups and 50 synchronized calls, including CPU feature processing and transfers. Peak allocated/reserved PyTorch memory was 28.77/48 MiB; sampled process memory reached 426 MiB. These measurements satisfy the tested one-second and 24 GB limits.
 
-Long-horizon errors remain substantial despite the small one-frame distance. At frame 299, mean particle error is 1.67995 m and median error is 1.46416 m. Averaged over episodes, 45.70% of rollout frames have predicted floor penetration above 2 cm; this diagnostic measures the y=0 floor only. Attachment correction limits joint separation but cannot prevent floor penetration or recover the correct swing and collision dynamics. Training uses true-history single-step windows and supplies no direct penalty for errors accumulated through repeated predictions. The fixed-slot MLP also has no explicit mechanism enforcing contact response. These limitations leave rollout stability as the main weakness of the submitted model.
+At frame 299, mean particle error is 1.75970 m and median error is 0.90256 m. Averaged over episodes, 37.22% of rollout frames have floor penetration above 2 cm; this diagnostic measures y=0 only. The final-frame mean is slightly worse than the previous MLP's 1.67995 m despite improved ER, so improvement is uneven. Attachment correction controls joint separation but cannot restore collision response or swing timing. Training uses true-history single-step windows and does not directly penalize errors accumulated through prediction feedback.

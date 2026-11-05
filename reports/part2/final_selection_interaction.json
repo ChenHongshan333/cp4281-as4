@@ -1,0 +1,64 @@
+{
+  "status": "frozen_before_test",
+  "frozen_at_utc": "2026-11-05T10:03:33.217475+00:00",
+  "candidate": "distance_47500",
+  "training_job": 1078087,
+  "optimizer_step": 47500,
+  "interface_job": 1078973,
+  "history": 4,
+  "model": {
+    "type": "interaction_pose",
+    "width": 96,
+    "message_steps": 3,
+    "parameters": 80451
+  },
+  "position_correction": "attachments",
+  "attachment_tolerance_m": 0.005,
+  "weights_sha256": "82ed8e02f0f7292de32b99419b04c4acb7bed1ebe8ff9cd08e77b0a087709fad",
+  "bundle_sha256": {
+    "__init__.py": "0b7ceb4b74918c1153fd222731b793c13cd287826a6d25fc9557c6b245250c54",
+    "attachments.py": "4dafc2ca790be4b96f615be765b2c6dda9848720f3ac51db868c6c433aedff22",
+    "contact_features.py": "1d5f63a056715e5c05ba508c85af7e7a8477a6454c1d790b923012e08ab35aaa",
+    "model.pt": "82ed8e02f0f7292de32b99419b04c4acb7bed1ebe8ff9cd08e77b0a087709fad",
+    "model.py": "6bae10176c236a4cda67dd74d3465679cd7c4cd8d71756b6a43394a42bceae63",
+    "predict.py": "08ed45f138ef712e09e50195ada0a7e725355cf7e7750d856578f04f6034d44e",
+    "requirements.txt": "53c89c23e48e45edf4fa9c2faf7b7b97f36ca82748d754f09bb45e41ea8c7d7f"
+  },
+  "meta_sha256": "66593ce14a822c17d7d81a760be4e543dca8bda304ac3b99abec72608c9bf847",
+  "validation": {
+    "job": 1078497,
+    "episode_start": 200,
+    "episode_stop_exclusive": 5000,
+    "windows": 100000,
+    "e1": 0.1322236847581367,
+    "er_percent": 8.176676560187104
+  },
+  "provenance_sha256": {
+    "interface": "e0df937b6cf9e1038f6f9787da2890b253a25121e24fc916cd0d10f47d3f97c2",
+    "validation": "fd2b65bc6423558d47d27a3bf3a9a35fc09f3e34fd810311305bceea33fe2b1c",
+    "audit": "6e35cff0d9b684ce40a2c723ff41b0b88096e1fbb67cc17df48d8ce791732c0f"
+  },
+  "evaluator_sha256": {
+    "scripts/final_test_interaction.py": "de0aa9e3532eea76c1d2d7601d15a72408e4b2dd10ec02dcc9eaa2116a06bb78",
+    "scripts/evaluate_frozen_bundle.py": "76840a76729f7066217539756825ca6e824a1d3fd00bb28ca19215c9315c102e",
+    "scripts/freeze_interaction_submission.py": "24d91491b658f8b135e1dcc5074369536cf21408b5517603e9c36f4b3ecd0b8d",
+    "scripts/evaluate.py": "eea39f020deb51349f839a21136fcd9d71ba300873e74c900af08688dd294e07",
+    "learned_sim/evaluation.py": "4072517ae9f423954683ca6d1196fb68fee1209bde742b14e83578576df95594",
+    "learned_sim/metrics.py": "8c42d2253cbb849d7509a2d320654197817665592f8966389d6b05b7eea74b4d",
+    "learned_sim/diagnostics.py": "5f6a23296e7c38f687cd3eb0798fe4fb57f2707ed6a51ee08e206a65197e88a8",
+    "rigid_sim/rigid_data.py": "2b0da7b95a0225614efa383bfd29e2e4f019a93b19c45c2f4726f6cbb4b88830",
+    "rigid_sim/particles.py": "c8dc1f8de9789a9c920306a19d08c38bf06ac4a9b1dd90176cf33f4d840e8131",
+    "rigid_sim/parameters.py": "dfe040f5cbb75c0f0a5e155b4bec223b0afc615c0415cd46411d01e79697eb8d"
+  },
+  "test_protocol": {
+    "split": "test",
+    "expected_episodes": 5000,
+    "windows": 20000,
+    "seed": 4281,
+    "batch_size": 256,
+    "rollout_start": 10,
+    "rollout_last": 299
+  },
+  "reason": "Validation E1 has margin below 1/6; ER is nearly tied with step 42000 and lower than later checkpoints.",
+  "note": "Selected using validation only. No tuning or model reselection from subsequent test results. Original MLP submission retained separately."
+}

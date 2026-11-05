@@ -1,35 +1,40 @@
 # Submission readiness review
 
-Reviewed against `assignment.md` sections 1.8, 2.1–2.4 and Grading. Scope is the existing frozen model; no training or model change is needed to finish the current submission.
+Reviewed against assignment.md sections 1.8, 2.1 through 2.4 and Grading. The current report describes the frozen H4 interaction model at update 47,500. The original MLP report, figures and records are preserved under archive/mlp/.
 
 ## Required deliverables
 
 | Requirement | Available evidence | Status |
 |---|---|---|
-| Part 1 report, at most 3 pages | `reports/part1/report.md`, template, statistics and four linked histogram figures | Content draft and supporting data ready; final layout/page count pending |
-| Part 1 implementation description | Draft covers scenes, placements, particles, physics settings and rejection rules | Ready for final editing |
-| Part 1 composition and rejection percentages | Formal metadata/statistics for 100,000 episodes, audited across 100 shards | Ready |
-| Part 1 parameter distributions/ranges and histograms | Sampling tables, 100 histogram series, coverage tables and four existing figures | Ready |
-| Part 2 trained model packaged as `submission/` | Seven frozen files, including `predict.py`, `model.pt` and `requirements.txt` | Complete; all hashes match pre-test selection |
-| `Simulator.history`, initialization and `step(batch)` contract | History 2; audited real-weight standalone bundles, masks, missing trajectories and mixed batches | Checked |
-| Neural inference, own-generator training, no physics engine or motion state | Runtime source, training manifests and isolated import/call-independence checks | Checked |
-| One GPU within 24 GB and mean step below 1 s for batch 256 | TITAN V; selected model means 0.030089 / 0.033859 s, allocator peak reserved 26 MiB, largest process-memory sample 404 MiB | Checked on measured allocation |
-| Runtime dependencies listed | `submission/requirements.txt`: NumPy and PyTorch; tested NumPy 1.26.4 and PyTorch 2.7.1+cu126 | Complete |
-| Part 2 report, at most 4 pages | English Markdown draft in `reports/part2/report.md`, about 1,400 words with two figures | Draft complete; final layout/page count pending |
-| Model/features/history choice and training explanation in Part 2 report | Report sections 1–2 describe the pose MLP, history 2, particle loss, training and selected step 26,000 | Covered |
-| Own-test E1 and ER in Part 2 report | Section 3: verified E1 0.3214523522, ER 12.19372345%, 20,000 windows and 5,000 rollouts | Covered |
-| Rollout error against time in Part 2 report | Section 3, Figure 1; PNG and vector PDF, underlying CSV/arrays retained | Covered |
+| Part 1 report, at most 3 pages | reports/part1/report.md, statistics and histogram figures; user also prepared a separate PDF | Supporting content available; final hand-in version/page count must be checked |
+| Part 1 implementation, composition/rejection percentages, parameter distributions and histograms | Existing Part 1 draft, metadata/statistics and prior review records | Retain prior review; Part 1 is unchanged by this update |
+| Trained model in a submission/ folder with predict.py, weights and requirements.txt | Seven-file frozen H4 bundle at outputs/part2_submission/interaction_h4_47500/submission/; identical downloaded final-test bundle | Complete standalone bundle; root submission/ still contains the old MLP and must be reconciled before hand-in |
+| Simulator interface | History 4, batch sizes 1 through 256, masks, scenes with traj=None and ten prediction-feedback checks | Passed isolated CPU/GPU checks |
+| Own-generator training and neural inference | Full 90,000-episode training pool, retained training/continuation manifests and weight identity | Checked |
+| No physics engine and no cross-call motion state | Isolated bundle imports, interleaved/reordered calls and input-preservation checks | Passed |
+| One GPU within 24 GB; batch-256 mean step below 1 second | TITAN V, mixed/four-body means 0.030704/0.034147 seconds; peak reserved 48 MiB, sampled process peak 426 MiB | Passed on measured allocation |
+| Runtime requirements listed | Frozen bundle requirements.txt; tested NumPy 1.26.4 and PyTorch 2.7.1+cu126 | Complete |
+| Part 2 report of at most 4 pages | Updated English Markdown report.md, approximately 1,400 words, two displayed equations and two figures | Content complete; final layout/page count pending |
+| Model and training explanation | Sections 1 and 2: shared encoder/message passing, H4, residual prediction, attachment correction, loss/LR phases, validation selection | Covered and checked against implementation/manifests |
+| Own-test E1 and ER computed as in 2.3 | Section 3: E1 0.13276947, ER 7.99563323%, 20,000 windows and 5,000 complete rollouts | Verified from saved errors and frozen-bundle provenance |
+| Plot of rollout error against time | Section 3, Figure 1; PNG and vector PDF with underlying CSV/arrays | Complete; figure inspected |
 
-The particle-network pipeline in the assignment overview is a suggested starting point. Part 2 explicitly allows changing or replacing that representation. The report must accurately explain the implemented object-pose MLP, geometry features, particle loss/metrics and attachment correction; it must not describe an unimplemented particle message-passing network.
+The assignment permits alternatives to its suggested particle-network pipeline. The implemented model passes messages between body embeddings and predicts body poses; particles define training and evaluation errors. The report describes that implementation.
 
 ## Evidence and remaining work
 
-- Part 1 source metadata and histogram records agree. All four figure links in its draft resolve. The Markdown draft has about 2,068 whitespace-separated words plus tables, formulas and figures; a three-page layout has not been verified.
-- Part 2 selection, final-result and figure hashes agree. All 30,000 training log records and the final test error arrays are available. No additional dataset generation or training is required for the required report content.
-- The own-test result is distinct from the hidden grader's E1 thresholds and ER ranking. Include limitations: accumulating rollout error and frequent floor penetration, despite stronger single-step performance.
-- Review the English Part 2 Markdown draft, then verify the four-page limit after final layout/export. Equations, validation-versus-test scopes, rounded numbers and image paths were checked against the implementation and saved results; Markdown does not establish a page count.
-- Finish the Part 1 report layout within three pages. Part 1 requires only the report: its source code and dataset are not requested for submission.
-- Recheck final package/report consistency after layout. Keep frozen weights/settings unchanged while preparing this version.
-- The assignment text gives no specific upload filename, archive convention or submission deadline; it points to the course page. Those administrative instructions remain to be checked there. PDF is a practical export format for checking page counts, not an additional format requirement stated in this assignment text.
+- Frozen selection: final_selection_interaction.json. Verified test results: final_results_interaction.json. Both match the original cluster results and the separately frozen H4 bundle. Training uses squared particle distance through update 40,000, then ordinary distance; the selected update is 47,500.
+- The new report and figures use H4 test job 1079455 and GPU interface job 1078973. Original MLP records remain in final_selection.json and final_results.json, with the original report/figures archived. These records are retained for provenance and must not be confused with the new hand-in version.
+- The broader 4,800 validation episodes had been used in earlier development. The test split had already been evaluated for the earlier MLP. The report discloses both facts; H4 selection used validation, and no further selection or tuning followed its final test.
+- E1 is below 1/6 on the own test split. Hidden-grader scores and rollout ranking remain unknown. The report includes floor penetration, accumulated error and the worse final-frame mean despite lower ER.
+- Format the Part 2 report within four pages and inspect the exported pages. Markdown word count does not establish page count. Recheck equations, image captions and readable figure labels after layout.
+- Check the final Part 1 report against its three-page limit. Section 1.8 requests only its report, not Part 1 source code or data.
+- Prepare the final hand-in bundle from the frozen H4 files. The project root submission/ intentionally remains the original MLP at this stage. Preserve its backup and ensure the actual hand-in weights, declared history, report and dependency file all refer to H4.
+- Check administrative upload instructions on the course page. The supplied assignment specifies no particular archive name or deadline. PDF is useful for checking page count; the text does not explicitly require that format.
+- No additional generation or training is required to finish the current submission. Logs, manifests, source archives and diagnostic arrays support verification but are not listed as required hand-in items.
 
-Supporting records: `reports/part2/final_selection.json`, `reports/part2/final_results.json`, and audited original runs under `outputs/part2_training/cluster_runs/`. These supporting logs/data are not listed as required hand-in items.
+## Reproduction and provenance
+
+README.md sections 2.1 through 2.3 contain packaging, training, interface and final-test commands. The result audit is scripts/reporting/analyze_final_test_interaction.py. It verified saved errors, sampled windows, grouped metrics, curves, example traces, exact bundle/selection copies, source archive and terminal log. It did not rerun inference or reopen raw test shards; recorded pre/post-test shard hashes match but were not independently rehashed locally.
+
+The local frozen H4 bundle is under outputs/part2_submission/interaction_h4_47500/submission/. Final cluster artifacts are under outputs/part2_training/cluster_runs/final_test_h4_1079455/. Retain these while preparing the final package.
