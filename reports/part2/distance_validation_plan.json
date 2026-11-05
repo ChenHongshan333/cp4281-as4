@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "status": "fixed_before_broader_validation",
+  "not_submission_selection": true,
+  "split": "val",
+  "episode_start": 200,
+  "episodes": 4800,
+  "windows": 100000,
+  "seed": 4281,
+  "batch_size": 128,
+  "history": 4,
+  "source_job": 1078087,
+  "reference_job": 1077387,
+  "source_comparison_sha256": "cd002511db1ab0eae2841e8c6499e677ba97bc0096d6e366ab5dc198ffda8346",
+  "reference_comparison_sha256": "4ffe0916b6ecdca99c484f595de7a94811cae3d7212369a734ff769e65247b8e",
+  "selection_rule": "Distance-phase small-scope E1/ER Pareto frontier plus latest; previous best-E1 MSE reference.",
+  "selection_scope": {
+    "episodes": [
+      0,
+      200
+    ],
+    "e1_windows": 2000,
+    "rollout_episodes": 32
+  },
+  "candidates": [
+    {
+      "name": "distance_42000",
+      "step": 42000,
+      "relative_weights": "training/distance/checkpoints/step_042000/model.pt",
+      "weights_sha256": "70cb2311639d9801bec0fb69e5aee74aaacdfe5c0ae93390d47faf372b0f1cd6"
+    },
+    {
+      "name": "distance_47500",
+      "step": 47500,
+      "relative_weights": "training/distance/checkpoints/step_047500/model.pt",
+      "weights_sha256": "82ed8e02f0f7292de32b99419b04c4acb7bed1ebe8ff9cd08e77b0a087709fad"
+    },
+    {
+      "name": "distance_48000",
+      "step": 48000,
+      "relative_weights": "training/distance/checkpoints/step_048000/model.pt",
+      "weights_sha256": "c0aad4fcbb50f4d2bc3edeb8cacd5171ccb2cbb3ee37a01a8e2b18bbaf1f9615"
+    },
+    {
+      "name": "distance_48500",
+      "step": 48500,
+      "relative_weights": "training/distance/checkpoints/step_048500/model.pt",
+      "weights_sha256": "f9fc6ba7431adaf4473f987057d9078b27dfe84e6e6c2db5cc9429bfc5c2bda6"
+    },
+    {
+      "name": "distance_49500",
+      "step": 49500,
+      "relative_weights": "training/distance/checkpoints/step_049500/model.pt",
+      "weights_sha256": "f2f09533a688518701f673ef32280ea6b8ab76fce3acbdb1dd64a68559c547d8"
+    },
+    {
+      "name": "distance_50000",
+      "step": 50000,
+      "relative_weights": "training/distance/checkpoints/step_050000/model.pt",
+      "weights_sha256": "7c16d04fde66c32b6c9b52af86357c46f8a9e1e09877e4ed8a62fa43044d5381"
+    }
+  ],
+  "reference": {
+    "name": "mse_reference_38500",
+    "step": 38500,
+    "relative_weights": "training/lower/best_e1/model.pt",
+    "weights_sha256": "62792087e77de51faee95521d3cf3cb3d7397c2bf605ea5df5a2bb6158e46ac7"
+  },
+  "note": "Validation development data only; no test access, training or automatic promotion."
+}

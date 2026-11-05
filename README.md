@@ -1196,6 +1196,53 @@ Local reproduction (**PowerShell**, use fresh output paths):
 & 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest tests.test_predict -v
 ```
 
+**Interaction H4 standalone candidate: local CPU PASS; GPU job 1078973 PASS, original download/audit pending.** The step-47,500 distance-trained candidate from `distance_val_1078497` is packaged separately, retaining the original MLP submission. Its broader-validation scores are E1 0.132224 and ER 8.176677%; these remain development scores. History is four and the network has 80,451 parameters.
+
+`scripts/package_interaction_submission.py` exports only the scene encoder, interaction model and Simulator inference definitions from their ASTs. Executable definitions are checked for AST identity; only the Simulator class name changes. Training loaders, checkpoint writers and legacy MLP imports are omitted. Contact/attachment helpers and requirements are copied unchanged, and trained weights are copied byte-for-byte. The seven bundle files are `predict.py`, `model.py`, `contact_features.py`, `attachments.py`, `__init__.py`, `requirements.txt` and `model.pt`. Existing destinations are refused; no root submission is replaced.
+
+Three new export tests passed for AST identity, package imports, exact neural prediction agreement, ignored future/seed/QA/initial-dynamic-pose/velocity fields, padding and overwrite/history guards. The complete CPU check also passed in a separate `python -I -B` worker, blocking project and physics-engine imports. Real fixtures cover batches 1, 7, mixed 256 and all-four-body 256, with all seven scene types and 1–4 dynamic bodies. Packaged predictions match development inference **exactly** for all four fixtures. Interleaved calls, reversed batch order, NaN padding, unchanged inputs/scenes and ten feedback steps pass. One-thread CPU batch-256 means are 0.13668 s mixed and 0.14427 s all-four-body (five warm-ups / 50 measured calls each); these do not certify GPU limits.
+
+The CPU candidate bundle is reviewable at `outputs/part2_training/interaction_interface_cpu_v1/prepared/submission/`; `export_manifest.json`, `interface.json`, saved fixture predictions and `comparison.json` record hashes/checks. `scripts/audits/check_interaction_interface.py` runs preparation/reference and isolated-worker stages sequentially so the local parent does not keep a second PyTorch runtime in memory. The original root submission's before/after state is checked. An absent cluster root submission is allowed, so the old MLP weights need not be uploaded solely for this check. No dependency installation, training, test access or promotion occurs.
+
+Reproduce locally with fresh outputs (**PowerShell**, existing environment):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest tests.test_interaction_export -v
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.audits.check_interaction_interface --root outputs/part2_diagnostics/source_data --validation-run outputs/part2_training/cluster_runs/distance_val_1078497 --output outputs/part2_training/interaction_interface_cpu_repeat --device cpu --candidate distance_47500
+```
+
+GPU verification is prepared in `cluster/check_interaction_interface.sbatch`: one GPU, one CPU, 8 GB host RAM and a 20-minute time limit. The same isolated worker checks synchronized end-to-end step timing and sampled process/allocator GPU memory. PASS requires mean batch-256 time below one second and observed memory below 24 GiB; unavailable process-memory measurements produce an incomplete result. Existing CUDA/NumPy/PyTorch dependencies are reused. Package/upload (**local PowerShell**):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.package_cluster --output outputs/part2_training/cluster_source_interface_h4.zip
+scp 'outputs/part2_training/cluster_source_interface_h4.zip' soc-cluster:~/cp4281-as4/cluster_source_interface_h4.zip
+```
+
+Submit once (**cluster terminal**):
+
+```bash
+cd "$HOME/cp4281-as4/repo"
+"$HOME/cp4281-as4/.venv/bin/python" -B -m zipfile -e "$HOME/cp4281-as4/cluster_source_interface_h4.zip" .
+mkdir -p "$HOME/cp4281-as4/logs" "$HOME/cp4281-as4/.tmp"
+bash -n cluster/check_interaction_interface.sbatch &&
+TASK_JOB_ID=$(sbatch --parsable cluster/check_interaction_interface.sbatch) &&
+printf 'Submitted H4 interface job %s\n' "$TASK_JOB_ID"
+```
+
+Log: `~/cp4281-as4/logs/interaction_interface_JOBID.log`; results: `~/cp4281-as4/runs/interaction_interface_JOBID/`, including `prepared/submission/`, `interface.json` and `comparison.json`. Source-only upload contains no weights/data; the broader-validation run supplies the candidate weights. Download verification and subsequent candidate freezing/final evaluation remain pending.
+
+Job **1078973** reports `COMPLETED`, exit `0:0`, elapsed **21 seconds**, on xgpd0 / NVIDIA TITAN V (11.77 GiB), according to the supplied Slurm/log output. The isolated worker reports PASS, history four and GPU limits certified. Mixed batch-256 mean is **0.030704 s** and all-four-body batch-256 mean is **0.034147 s**, each over 50 measured calls after five warm-ups. Peak allocator allocation/reservation is **28.77 / 48 MiB**; sampled process memory peaks at **426 MiB**, below 24 GiB. Development-versus-exported GPU prediction differences are at most 4.77e-7 across the shown fixtures. Input/mask/scene immutability, poisoned padding, interleaved calls, batch reordering and ten feedback steps pass while project/physics-engine imports are blocked. These are interface/runtime checks, not a hidden-grader score. Original artifact verification remains pending.
+
+The cluster report has `original_submission_present=false` and `original_submission_matches_frozen_manifest=false`: the cluster had no root submission before this task. Its before/after state is unchanged. These flags do not indicate a failed candidate check or removal of the local fallback submission. The supplied log reports no test access and no promotion.
+
+Download originals (**local PowerShell**):
+
+```powershell
+New-Item -ItemType Directory -Force 'outputs/part2_training/cluster_runs' | Out-Null
+scp -r soc-cluster:~/cp4281-as4/runs/interaction_interface_1078973 'outputs/part2_training/cluster_runs/'
+scp soc-cluster:~/cp4281-as4/logs/interaction_interface_1078973.log 'outputs/part2_training/cluster_runs/'
+```
+
 ### 2.2 Rules
 
 Status: rules review and environment preflight complete. Local inference checks and cluster CUDA forward/backward passed. Training provenance and the final trained-model GPU memory/timing checks remain required before submission; this preflight does not certify a finished model.
@@ -1383,6 +1430,325 @@ User-supplied CUDA result: **PASS** for a small forward/backward tensor calculat
 The `torch_imported=false` field records inventory state before the GPU test imports PyTorch; the later `gpu_smoke` block confirms CUDA execution. The allocator figures describe only this tiny hardware probe and exclude memory outside PyTorch's allocator. They are not model-training or batch-256 inference memory measurements. Generic `--gres=gpu:1` allocated different GPU types across the two probes; future timing reports must record the actual device.
 
 Prefer an existing compatible GPU/PyTorch environment; discuss installation location, purpose and expected disk use before adding dependencies. Final batch-256 memory/timing checks must be repeated with the trained submission before hand-in, within the assignment's single-24-GB-GPU budget even if the cluster device is larger.
+
+#### Experimental interaction model and longer history (2026-11-05)
+
+This separate experiment targets E1 below 1/6. The frozen step-26,000 submission, selection manifest and reported own-test results remain the baseline. New runs use train/validation data only; the previous test split is not used to choose improvements.
+
+`learned_sim/interaction.py` encodes each body with shared weights and exchanges messages between nearby or hinged bodies in three rounds within each call. Nodes contain body geometry/material, current pose, history differences and pin information; edges contain relative pose, contact features and hinge anchors. Static bodies supply scene context. The shared encoder, message/update networks and pose head use width 96, with **80,451 parameters**. H2 and H4 use identical parameter layouts and initial values: H2 zero-pads the two unavailable older differences. Predictions remain neural corrections to the same extrapolation baseline, followed by the existing 5 mm attachment correction.
+
+`scripts/train_interaction.py` trains either this model or the existing MLP. `scripts/interaction_ablation.py` runs three arms sequentially: MLP H2, interaction H2 and interaction H4. Each receives identical `(episode,t)` training draws, seeds, batch size and optimizer settings. Shared training times are `t=3..298`, giving 296 possible targets per episode for both histories; this differs from the historical H2 training pool. The loss remains raw particle MSE, AdamW uses constant LR 3e-4, weight decay 1e-6 and gradient clipping 1. `foreach=False` avoids the local CUDA failure encountered in the first smoke attempt. The runner checks matching data/source hashes, training-pair digests, validation pairs and baseline errors. H2/H4 initial parameter hashes must also agree. It never promotes a model automatically.
+
+Local checks: four new tests passed for matched sampling/initialization, finite gradients and padding, body permutation, checkpoint loading, batch sizes through 256, and interleaved stateless calls. The CPU smoke ran 20 updates per arm on 16 own training episodes, with 64 fixed validation windows and eight complete rollouts per arm. E1 was 0.394257 / 0.374522 / 0.340169 for MLP H2 / interaction H2 / interaction H4; these tiny samples check the pipeline and cannot establish an architecture ranking. Results and matching checks are in `outputs/part2_training/interaction_smoke_cpu_v2/comparison.json`. The first CUDA attempt stopped with a memory-allocation/unknown-CUDA error at an optimizer update; its incomplete outputs remain under `interaction_smoke_local_v1`. After switching all arms to `foreach=False`, interaction H4 completed a separate 20-update CUDA smoke with batch 128 on the local RTX 4060 Laptop GPU: allocator peak allocated 45.91 MiB / reserved 70 MiB, including validation rollouts. This is not the final batch-256 runtime audit. Results are in `outputs/part2_training/interaction_h4_cuda_v2/summary.json`.
+
+Reproduce the CPU smoke with a fresh output directory (**local PowerShell**, existing environment):
+
+The full local suite also passed: **139 tests**, including the four new interaction tests (`outputs/part2_training/interaction_tests_v2.log`).
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest tests.test_interaction -v
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.interaction_ablation --root outputs/part2_diagnostics/source_data --output outputs/part2_training/interaction_smoke_cpu_repeat --purpose smoke --device cpu --steps 20 --batch-size 8 --max-train-episodes 16 --validate-every 20 --val-windows 32 --val-episodes 8 --rollout-episodes 2 --final-windows 64 --final-episodes 8
+```
+
+The cluster pilot uses all 90,000 train episodes as its sampling pool and runs each arm for **5,000 updates**, batch 128. Every 500 updates it selects on 2,000 E1 windows from the first 200 validation episodes and checks 32 rollouts; each arm's best-E1 checkpoint then receives 20,000 E1 windows and 200 full rollouts on those same development episodes. This is a budget-matched pilot, not a final quality claim. Remaining validation episodes can support a larger comparison later; they were already used in the earlier model comparison and are development data. Latest optimizer/RNG states and every validation snapshot are retained as inputs to the continuation workflow below.
+
+Job **1075143** completed with exit `0:0` in **14m42s**, according to the supplied Slurm output and terminal-log tail. Downloaded original artifacts passed local audit: all 30 validation snapshot hashes, selected/latest aliases, initial parameters, optimizer/model state agreement, regenerated training draws and final sampler state, common settings/source hashes, matching evaluation pairs/baseline errors, and E1/ER recomputation from saved error arrays. The frozen submission hashes still match. The audit reads no dataset or test files and does not rerun inference. Results and inspected development curves are in `outputs/part2_training/interaction_pilot_1075143_analysis/`.
+
+Reproduce the artifact audit (**local PowerShell**, use a fresh output directory):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.audits.check_interaction_pilot --run-dir outputs/part2_training/cluster_runs/interaction_pilot_1075143 --output outputs/part2_training/interaction_pilot_1075143_analysis_repeat
+```
+
+| 5,000-update pilot arm | Selected step | Validation E1 (20,000 windows) | Validation ER (200 episodes) |
+|---|---:|---:|---:|
+| MLP H2 | 2,500 | 0.413712 | 13.2661% |
+| Interaction H2 | 4,000 | 0.302236 | 10.3825% |
+| Interaction H4 | 3,500 | 0.288208 | 16.5184% |
+
+At this budget, body-wise encoding/message passing improves both metrics with H2. H4 further reduces E1 but increases ER at its selected best-E1 checkpoint. These are development scores from the same first 200 validation episodes; they cannot be directly compared with the frozen model's full own-test score. Neither new arm reaches E1 below 1/6. Preserve both new histories for curve/checkpoint review before choosing the next training experiment; the frozen submission is unchanged.
+
+Curve review: H4's step-2,000 checkpoint has E1 0.311884 and ER 9.7171% on the small selection scope (2,000 windows / 32 episodes), whereas step 3,500 minimizes selection E1 but has selection ER 15.3212%. H2's best small-scope ER is 9.0492% at step 2,000. This motivated the common-scope comparison below. Chain scenes remain weak at the selected best-E1 checkpoints: E1 0.4813 for H2 and 0.4274 for H4 on the 200-episode development scope.
+
+**Retained-checkpoint comparison (2026-11-05): completed locally, no training.** `scripts.evaluate_interaction_candidates` evaluated the best-ER, best-E1 and latest checkpoint from each interaction arm. All six used the same 20,000 windows and first 200 validation episodes, seed 4281, batch 128 and 290 autoregressive predictions per episode. The local validation shard's hash matches the formal training manifest; it is an exact prefix of the formal split. Runs used the existing local RTX 4060 Laptop GPU and took 211.6 seconds. No cluster job, dependency installation, test access or submission promotion was needed.
+
+| History | Selected by pilot | Step | Common-scope E1 | Common-scope ER |
+|---|---|---:|---:|---:|
+| 2 | Best ER on 32 episodes | 2,000 | 0.330153 | 9.3771% |
+| 2 | Best E1 on 2,000 windows | 4,000 | 0.302236 | 10.3826% |
+| 2 | Latest | 5,000 | 0.326110 | 12.3617% |
+| 4 | Best ER on 32 episodes | 2,000 | 0.326411 | 9.6844% |
+| 4 | Best E1 on 2,000 windows | 3,500 | 0.288208 | 16.5185% |
+| 4 | Latest | 5,000 | 0.295691 | 14.0851% |
+
+H4 can produce a rollout score close to H2 at an earlier checkpoint; its worse best-E1 rollout score is a checkpoint trade-off, not evidence that every H4 checkpoint is worse. Neither history is consistently better on both metrics. The last update is also worse than an earlier checkpoint on both metrics in each arm, so retaining snapshots remains necessary. These results do not establish overfitting or the cause of the fluctuations. A longer matched training comparison of both histories is the next proposed experiment; none has started.
+
+Results, per-candidate error arrays/diagnostics and protocol are in `outputs/part2_training/interaction_candidates_1075143/`. Independent array recomputation and pair/baseline checks passed for all six. Repeated best-E1 scores agree with the cluster within 8.72e-9 E1 and 5.10e-5 ER percentage points. Frozen submission hashes still match. Reproduce with a fresh output (**local PowerShell**, existing environment):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.evaluate_interaction_candidates --run-dir outputs/part2_training/cluster_runs/interaction_pilot_1075143 --root outputs/part2_diagnostics/source_data --output outputs/part2_training/interaction_candidates_1075143_repeat --device cuda
+```
+
+Historical pilot reproduction (**local PowerShell**; job 1075143 is complete, so do not resubmit it):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.package_cluster --output outputs/part2_training/cluster_source_interaction_pilot.zip
+scp 'outputs/part2_training/cluster_source_interaction_pilot.zip' soc-cluster:~/cp4281-as4/cluster_source_interaction_pilot.zip
+```
+
+Extract and submit once (**cluster terminal**; existing venv, no installation):
+
+```bash
+cd "$HOME/cp4281-as4/repo"
+"$HOME/cp4281-as4/.venv/bin/python" -B -m zipfile -e "$HOME/cp4281-as4/cluster_source_interaction_pilot.zip" .
+mkdir -p "$HOME/cp4281-as4/logs" "$HOME/cp4281-as4/.tmp"
+bash -n cluster/train_interaction_pilot.sbatch &&
+TASK_JOB_ID=$(sbatch --parsable cluster/train_interaction_pilot.sbatch) &&
+printf 'Submitted interaction pilot %s\n' "$TASK_JOB_ID"
+```
+
+The script requests one GPU, one CPU, 12 GB host RAM and a 90-minute time limit; it checks CUDA before running. Outputs are `~/cp4281-as4/runs/interaction_pilot_JOBID/`, with the final comparison in `comparison.json`. Monitor with `sacct -j JOBID --format=JobID,State,ExitCode,Elapsed,MaxRSS` and `tail -n 100 "$HOME/cp4281-as4/logs/interaction_pilot_JOBID.log"`, replacing `JOBID` with the submitted number. An empty queue is not a reason to submit again.
+
+**30,000-update continuation: job 1075377 completed; downloaded artifacts verified.** This experiment extends interaction H2/H4 from job 1075143's latest step-5,000 states to 30,000 total updates, adding 25,000 per arm. Model, constant LR 3e-4, batch 128, raw particle-MSE loss, AdamW settings, seed, sampling and validation scopes stay the same. This isolates the effect of more training. `scripts/extend_interaction.py` restores model/optimizer and CPU/CUDA RNG states, reconstructs and checks the entire sampling prefix, then resumes the next draw. Source/data hashes must match. Original snapshots are copied to a fresh output and remain eligible for best-E1/best-ER selection. Original run artifacts are read-only. Different GPU models need not reproduce bitwise-identical numerical updates.
+
+`learned_sim/continuation.py` holds the restoration/update helpers; `scripts/interaction_long_run.py` runs H2 then H4 in separate child processes and checks identical complete training-pair streams and common settings. After training it evaluates each arm's best-E1, best-ER and latest candidates on the same 20,000 windows / first 200 validation episodes, saving per-window/per-frame arrays and diagnostics. It uses no test data and does not promote a submission.
+
+Validation: two new continuation tests passed, including corrupt sampler rejection and exact CPU equality of model, optimizer and RNG after split versus uninterrupted updates. The full CPU smoke continued both histories from 20 to 22 updates and completed the six-candidate comparison (`outputs/part2_training/interaction_extension_smoke_v2/`). An actual-data replay reproduced both original 20-update models exactly, then matched the resumed 22-update models, optimizer and sampler exactly; see `replay_audit.json`. These smoke scores are not quality estimates.
+
+Local CUDA continuation remains unverified: the first attempt completed step 21, then failed during validation after the step-22 snapshot with CUDA out-of-memory. A synchronous retry failed with an unknown CUDA error. The memory check before retry showed 1.86 GiB available physical RAM and 2.22 GiB available system commit; the cause is unresolved. Preserve `interaction_extension_cuda_v1.log` and `_v2.log`; neither is a successful smoke. The cluster launch therefore enables `--gpu-preflight`: it first continues formal H4 from 5,000 to 5,002 and runs its normal validation in `gpu_preflight/`. Only successful completion starts the two longer runs, each restored independently from the unchanged step-5,000 source. A failure aborts the job. No dependency installation or machine-memory configuration change was made.
+
+Prepare and upload (**local PowerShell**, existing environment):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest tests.test_continuation -v
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.package_cluster --output outputs/part2_training/cluster_source_interaction30k.zip
+scp 'outputs/part2_training/cluster_source_interaction30k.zip' soc-cluster:~/cp4281-as4/cluster_source_interaction30k.zip
+```
+
+Submit once (**cluster terminal**):
+
+```bash
+cd "$HOME/cp4281-as4/repo"
+"$HOME/cp4281-as4/.venv/bin/python" -B -m zipfile -e "$HOME/cp4281-as4/cluster_source_interaction30k.zip" .
+mkdir -p "$HOME/cp4281-as4/logs" "$HOME/cp4281-as4/.tmp"
+bash -n cluster/train_interaction30k.sbatch &&
+TASK_JOB_ID=$(sbatch --parsable cluster/train_interaction30k.sbatch) &&
+printf 'Submitted interaction 30k job %s\n' "$TASK_JOB_ID"
+```
+
+The task requests one GPU, one CPU, 12 GB host RAM and a 2h30m time limit. Log: `~/cp4281-as4/logs/interaction30k_JOBID.log`. Results: `~/cp4281-as4/runs/interaction30k_JOBID/`, containing `gpu_preflight/`, `training/interaction_h2/`, `training/interaction_h4/`, `evaluation/` and the final `comparison.json`. Training summaries alone do not certify that the final evaluation completed; check the top-level comparison and Slurm exit status. The cluster source archive contains code/manifests, with no data or weights; original job-1075143 states supply the starting weights.
+
+Job **1075377** reports `COMPLETED`, exit `0:0`, elapsed **37m57s** in the supplied Slurm output. Downloaded artifacts passed local verification of the terminal comparison, successful 5,000-to-5,002 GPU preflight, source-state hashes, copied pilot prefixes, all 120 main training snapshots, selection aliases, 25,000 logged new updates per arm, optimizer/model state and exact reconstructed sampler streams. All six common-scope E1/ER results were recomputed from saved arrays; evaluation windows and baseline errors match. Code/launch hashes and the frozen submission match. Formal raw dataset files were not independently rehashed during this artifact audit. Common-scope results (20,000 windows / first 200 validation episodes):
+
+| History | Candidate | Step | E1 | ER |
+|---|---|---:|---:|---:|
+| 2 | Best ER on 32 episodes | 20,000 | 0.287916 | 7.5466% |
+| 2 | Best E1 on 2,000 windows | 25,000 | 0.259666 | 9.2139% |
+| 2 | Latest | 30,000 | 0.261461 | 7.5118% |
+| 4 | Best ER on 32 episodes | 22,500 | 0.223248 | 8.0618% |
+| 4 | Best E1 / latest | 30,000 | 0.202897 | 9.5796% |
+
+H4's best common-scope E1 improves by about 29.6% from its 5,000-update pilot result (0.288208), but still needs about 17.9% less total model error on these same windows to reach 1/6. Its 2,000-window selection E1 is 0.195087, which must not replace the 20,000-window result above. The small-scope best-ER label is not a guarantee of lowest ER on 200 episodes: H2 latest slightly outperforms its selected best-ER checkpoint on that larger scope. Continue method selection on validation only; no new model has been promoted to the frozen submission.
+
+Download originals (**local PowerShell**):
+
+```powershell
+New-Item -ItemType Directory -Force 'outputs/part2_training/cluster_runs' | Out-Null
+scp -r soc-cluster:~/cp4281-as4/runs/interaction30k_1075377 'outputs/part2_training/cluster_runs/'
+scp soc-cluster:~/cp4281-as4/logs/interaction30k_1075377.log 'outputs/part2_training/cluster_runs/'
+```
+
+Artifact audit and inspected training curves are saved in `outputs/part2_training/interaction30k_1075377_analysis/`. Reproduce with a fresh output (**local PowerShell**, existing environment):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.audits.check_interaction_long_run --run-dir outputs/part2_training/cluster_runs/interaction30k_1075377 --pilot-dir outputs/part2_training/cluster_runs/interaction_pilot_1075143 --output outputs/part2_training/interaction30k_1075377_analysis_repeat
+```
+
+Curve review: H4's median selection E1 across the ten checkpoints in updates 5,001–10,000 is 0.262454; it falls to 0.222278 in 15,001–20,000 and 0.218269 in 25,001–30,000. The last 10,000 updates range from 0.195087 to 0.245272 on the fixed 2,000-window selection sample. H2's last two 5,000-update block medians are 0.253679 and 0.255687. This supports H4 as the next E1 development focus, while retaining H2 for its lower observed ER; it does not prove why optimization fluctuates or establish hidden-test performance.
+
+At H4 step 30,000 on the larger 20,000-window scope, moving-labelled windows contribute **90.56%** of total model error (mean 0.92330 mm versus 0.15432 mm for resting-labelled windows). Even removing all resting-window error would leave E1 about **0.18374**, above 1/6. Dynamic prediction therefore needs improvement. Scene E1 is articulated 0.27821, pinned 0.23623, collide 0.22503, chain 0.21727, drop 0.17671, stack 0.14828 and ramp 0.13116; these are diagnostics, not separate grading thresholds.
+
+**LR follow-up: job 1077387 completed; downloaded artifacts verified.** Two H4 branches start from the same step-30,000 model/optimizer state and each train for another 10,000 updates, ending at 40,000. The control keeps LR 3e-4; the other uses 1e-4. Architecture, sampling, particle-MSE loss, AdamW moments, clipping, inference settings and validation scope remain unchanged. No submission has been promoted.
+
+`scripts/train_finetune.py` validates the source state/data/code hashes, restores the model and optimizer memory, and changes only the new-phase LR. Its manifest records the historical and new LR phases separately. `learned_sim/lr_finetune.py` copies optimizer tensors before restoration, preventing CPU branches from sharing mutable checkpoint storage. Each run keeps the source snapshots, a byte-identical `start/model.pt`, every new validation snapshot and its latest optimizer/RNG state in a fresh directory. Original training sources and artifacts remain unchanged.
+
+`scripts/finetune_ablation.py` runs the branches sequentially in separate processes and checks identical starting-state provenance, parameter digests, complete training-pair streams and common settings. It then evaluates the starting 30,000-step model plus both branches' best-E1, best-ER and latest candidates on the same 20,000 windows and first 200 validation episodes (290 autoregressive predictions each). Identical checkpoint files share one saved evaluation, with explicit candidate-to-directory mappings. Earlier checkpoints remain eligible for selection, so a candidate label may still refer to a pre-fine-tuning model. All results remain development validation; no test files are loaded.
+
+Local verification: two LR tests passed for optimizer-memory retention, independent CPU state storage, exact unchanged-LR continuation and the expected first-update scaling after reducing LR. The CPU end-to-end smoke continued H4 from 22 to 24 updates on 16 own train episodes, then evaluated seven labels with four unique checkpoints on 32 windows / two complete rollouts. Starting states/draw streams match and saved E1/ER arrays recompute correctly. The control also exactly matches a direct continuation of the source model and optimizer on actual sampled data. Results are under `outputs/part2_training/finetune_lr_smoke_v1/`; these tiny scores check plumbing only. The cluster script enables a two-update GPU fine-tune/validation preflight at LR 1e-4 before either long branch, using a separate directory and then restoring the unchanged 30,000-step source again.
+
+Prepare/upload (**local PowerShell**, existing environment and source states):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest tests.test_lr_finetune -v
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.package_cluster --output outputs/part2_training/cluster_source_finetune40k.zip
+scp 'outputs/part2_training/cluster_source_finetune40k.zip' soc-cluster:~/cp4281-as4/cluster_source_finetune40k.zip
+```
+
+Submit once (**cluster terminal**):
+
+```bash
+cd "$HOME/cp4281-as4/repo"
+"$HOME/cp4281-as4/.venv/bin/python" -B -m zipfile -e "$HOME/cp4281-as4/cluster_source_finetune40k.zip" .
+mkdir -p "$HOME/cp4281-as4/logs" "$HOME/cp4281-as4/.tmp"
+bash -n cluster/train_finetune_lr.sbatch &&
+TASK_JOB_ID=$(sbatch --parsable cluster/train_finetune_lr.sbatch) &&
+printf 'Submitted LR fine-tune job %s\n' "$TASK_JOB_ID"
+```
+
+The source is `~/cp4281-as4/runs/interaction30k_1075377/training/interaction_h4/`. The job requests one GPU, one CPU, 12 GB host RAM and a 90-minute time limit. Log: `~/cp4281-as4/logs/finetune_lr_JOBID.log`. Output: `~/cp4281-as4/runs/finetune_lr_JOBID/`, with `gpu_preflight/`, `training/constant/`, `training/lower/`, `evaluation/` and the final `comparison.json`. The archive contains source/manifests only and reuses existing dependencies and formal data.
+
+Job **1077387** reports `COMPLETED`, exit `0:0`, elapsed **16m49s** in the supplied Slurm output. Downloaded artifacts passed verification of the terminal comparison, source state/weight hashes, identical starting parameter digests, copied history, all 160 main snapshot files, LR phases, 10,000 new updates per branch, final optimizer/model state and reconstructed complete sampler streams. The 30,000-to-30,002 GPU preflight also passed. All seven candidate labels map consistently to six unique saved evaluations, whose E1/ER arrays recompute correctly and use identical windows/baseline errors. Code/launch and frozen submission hashes match. This is an artifact audit, not an inference rerun or independent rehash of the formal raw dataset. Common-scope results (20,000 windows / first 200 validation episodes):
+
+| Candidate | Step | E1 | ER |
+|---|---:|---:|---:|
+| Same-job starting reference | 30,000 | 0.202897 | 9.6804% |
+| LR 3e-4, selected best E1 | 37,500 | 0.204207 | 9.8782% |
+| LR 3e-4, latest | 40,000 | 0.231998 | 12.6982% |
+| LR 1e-4, selected best E1 | 38,500 | 0.184752 | 9.1126% |
+| LR 1e-4, latest | 40,000 | 0.191787 | 9.7001% |
+| Shared earlier best-ER checkpoint | 22,500 | 0.223248 | 8.0571% |
+
+The selected lower-LR candidate improves E1 by about 8.94% versus this job's starting reference and also lowers ER. Its E1 remains above 1/6, requiring about 9.79% less total model error on these windows to reach the threshold. Continuing unchanged LR did not improve the selected candidate on the larger evaluation sample. Both best-E1 candidates were selected on the smaller 2,000-window scope; this is not an exhaustive re-evaluation of every snapshot.
+
+Reference drift investigation: weights, sampled windows and baseline error arrays are identical between jobs 1075377 and 1077387. The recorded GPUs differ (TITAN RTX versus TITAN V). The maximum one-frame error-array difference is 2.36e-7 m; the maximum first-rollout-frame difference is 9.18e-8 m. By the final frame the median episode-wise difference is 0.000135 m, while the largest difference anywhere in the rollout arrays is 8.26 m. Reference ER changes from 9.5796% to 9.6804%, despite E1 agreeing to about 4e-8. Small early numerical differences growing in some rollouts are consistent with sensitivity, but hardware has not been isolated as the cause in a controlled replay. Use the same-job reference for the LR comparison, and do not count cross-job reference drift as a model improvement.
+
+Download originals (**local PowerShell**):
+
+```powershell
+New-Item -ItemType Directory -Force 'outputs/part2_training/cluster_runs' | Out-Null
+scp -r soc-cluster:~/cp4281-as4/runs/finetune_lr_1077387 'outputs/part2_training/cluster_runs/'
+scp soc-cluster:~/cp4281-as4/logs/finetune_lr_1077387.log 'outputs/part2_training/cluster_runs/'
+```
+
+Audit details and inspected curves: `outputs/part2_training/finetune_lr_1077387_analysis/`. Reproduce with a fresh output (**local PowerShell**):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.audits.check_finetune_lr --run-dir outputs/part2_training/cluster_runs/finetune_lr_1077387 --source-run outputs/part2_training/cluster_runs/interaction30k_1075377 --output outputs/part2_training/finetune_lr_1077387_analysis_repeat
+```
+
+The lower-LR branch's selection-E1 median is 0.187049 over updates 30,001–35,000 and 0.185241 over 35,001–40,000, about a 1% improvement between blocks. Corresponding control medians are 0.213629 and 0.210576. Lower LR reduces error and fluctuations in this run, but later progress is modest. At the selected 38,500-step model, moving-labelled windows account for 91.21% of total model error; mean errors are 0.84677 mm moving and 0.13082 mm resting. Scene E1 is articulated 0.25489, pinned 0.21911, collide 0.20161, chain 0.18964, drop 0.16448, stack 0.13481 and ramp 0.12294.
+
+**Particle-loss comparison: job 1078087 completed; downloaded artifacts verified.** Compare the existing particle-MSE loss with unweighted mean Euclidean particle distance, keeping H4, LR 1e-4, sampling, inference correction handling and other settings identical. Both branches start from the saved latest 40,000-step model/optimizer state and train another 10,000 updates to 50,000. The stronger selected 38,500-step model is retained as a reference. Only the latest optimizer state was saved, so an exact optimizer continuation from step 38,500 is not available. This tests whether a loss closer to E1's distance measure helps refinement; it does not assume loss mismatch caused the remaining error. No submission has been promoted.
+
+`learned_sim/distance_loss.py` caches local particle coordinates and computes the mean matching-particle Euclidean distance, averaging particles within each body, bodies within each scene, then scenes. Particle masses do not weight it. Padded particles/bodies are excluded; masked NaNs do not contaminate the result. Rotation differences are subtracted before adding translation, avoiding cancellation from large world coordinates. Exact matches have finite zero gradients without an epsilon offset. This uses the same geometry and averaging as the scene-error metric, on **raw network poses**; attachment correction remains evaluation-side as before. It is not an E1 ratio, and no individual window is divided by its baseline error.
+
+`scripts/train_objective.py` preserves the original MSE update path for the control and changes only the loss for the distance branch. The source state/code/data hashes, AdamW memory, source LR and sampling cursor are checked. Historical/new loss phases are recorded separately. MSE is expressed in squared centimetres and distance in centimetres; logs use `loss_scaled` and explicit `cm2`/`cm` units. Loss magnitudes across objectives are not comparable; judge E1 and ER.
+
+`scripts/loss_ablation.py` runs MSE and distance sequentially, checks identical starting state, LR history and full training-draw streams, then calls `scripts.compare_saved_models`. Common evaluation uses 20,000 windows and the first 200 validation episodes, seed 4281, batch 128, with all 290 autoregressive predictions per episode. Eight labels cover both source references (latest 40,000 and selected best-E1 38,500), plus each branch's best-E1/best-ER/latest. Identical checkpoint files share one saved evaluation with explicit mappings. Past snapshots remain eligible; test data are not accessed.
+
+Validation: four new tests passed for independent NumPy-metric agreement and gradient checking, equal-body/scene weighting with unequal particle counts and masked NaNs, zero-error/full-turn behavior, cached coordinates and a real distance-loss parameter update. The CPU pipeline continued the existing small H4 run from 24 to 26 updates in both branches and evaluated eight labels / four unique checkpoints on 32 windows and two full rollouts (`outputs/part2_training/loss_compare_smoke_v1/`). Starting states and draws match, E1/ER arrays recompute correctly, and the MSE control exactly matches direct continuation with the original update function, including optimizer tensors. These are pipeline checks, not quality estimates. The cluster job first performs two distance-loss GPU updates plus normal validation; only success starts the longer comparison. Existing dependencies and data are reused.
+
+Prepare/upload (**local PowerShell**):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest tests.test_distance_loss -v
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.package_cluster --output outputs/part2_training/cluster_source_loss50k.zip
+scp 'outputs/part2_training/cluster_source_loss50k.zip' soc-cluster:~/cp4281-as4/cluster_source_loss50k.zip
+```
+
+Submit once (**cluster terminal**):
+
+```bash
+cd "$HOME/cp4281-as4/repo"
+"$HOME/cp4281-as4/.venv/bin/python" -B -m zipfile -e "$HOME/cp4281-as4/cluster_source_loss50k.zip" .
+mkdir -p "$HOME/cp4281-as4/logs" "$HOME/cp4281-as4/.tmp"
+bash -n cluster/train_loss_ablation.sbatch &&
+TASK_JOB_ID=$(sbatch --parsable cluster/train_loss_ablation.sbatch) &&
+printf 'Submitted particle-loss comparison %s\n' "$TASK_JOB_ID"
+```
+
+The source is `~/cp4281-as4/runs/finetune_lr_1077387/training/lower/`. The task requests one GPU, one CPU, 12 GB host RAM and a 90-minute time limit. Log: `~/cp4281-as4/logs/loss_compare_JOBID.log`. Results: `~/cp4281-as4/runs/loss_compare_JOBID/`, containing `gpu_preflight/`, `training/mse/`, `training/distance/`, `evaluation/` and the final `comparison.json`. Source states and the frozen submission are unchanged.
+
+Job **1078087** reports `COMPLETED`, exit `0:0`, elapsed **24m19s** in the supplied Slurm output. Downloaded artifacts passed checks of the terminal comparison, source state/weight hashes, identical starting tensors, copied history, all 200 main snapshot files, LR/loss phase records and units, 10,000 new updates per branch, finite final optimizer/model states and reconstructed complete sampler streams. The distance-loss GPU preflight passed. Eight labels map to six unique evaluations, all of whose saved E1/ER arrays recompute correctly with matched windows/baselines. Code/launch and frozen submission hashes match. Both source-reference E1 and rollout arrays also reproduce job 1077387 bit-for-bit. This is an artifact audit, not an inference rerun or independent rehash of formal raw data. Common-scope results (20,000 windows / first 200 validation episodes):
+
+| Candidate | Step | E1 | ER |
+|---|---:|---:|---:|
+| Source latest | 40,000 | 0.191787 | 9.7001% |
+| Previous selected best E1 | 38,500 | 0.184752 | 9.1126% |
+| MSE selected best E1 (retained reference) | 38,500 | 0.184752 | 9.1126% |
+| MSE latest | 50,000 | 0.187060 | 9.9792% |
+| Distance selected best E1 | 49,500 | 0.138991 | 10.2254% |
+| Distance latest | 50,000 | 0.138610 | 9.7898% |
+| Shared earlier best-ER checkpoint | 22,500 | 0.223248 | 8.0571% |
+
+Both evaluated distance-trained candidates are below **1/6** on this development scope. Distance latest reduces E1 by about 25.0% against the previous best-E1 reference, with about 16.8% headroom below the threshold. Its ER is worse than the stronger 38,500-step reference, so one-step and rollout quality still require separate assessment. The small-scope best-E1 label selects step 49,500, while step 50,000 is slightly better on the larger evaluation sample. These are selected candidates, not an exhaustive large-scope evaluation of every snapshot. This is not a test/hidden-grader score or a guarantee of grading points. The next priority is artifact verification, broader validation and standalone-interface checks before any promotion, rather than more training.
+
+Download originals (**local PowerShell**):
+
+```powershell
+New-Item -ItemType Directory -Force 'outputs/part2_training/cluster_runs' | Out-Null
+scp -r soc-cluster:~/cp4281-as4/runs/loss_compare_1078087 'outputs/part2_training/cluster_runs/'
+scp soc-cluster:~/cp4281-as4/logs/loss_compare_1078087.log 'outputs/part2_training/cluster_runs/'
+```
+
+Audit details, inspected curves and the proposed broader-validation candidate plan are in `outputs/part2_training/loss_compare_1078087_analysis/`. Reproduce with a fresh output (**local PowerShell**):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.audits.check_loss_comparison --run-dir outputs/part2_training/cluster_runs/loss_compare_1078087 --source-run outputs/part2_training/cluster_runs/finetune_lr_1077387 --output outputs/part2_training/loss_compare_1078087_analysis_repeat
+```
+
+Distance-loss selection E1 improves consistently: checkpoint-block medians are 0.140977 over updates 40,001–45,000 and 0.135893 over 45,001–50,000, versus MSE 0.183358 and 0.185206. At distance step 50,000, mean particle errors are 0.03755 mm for resting-labelled windows and 0.67309 mm for moving-labelled windows, improving both groups against the selected 38,500-step reference (0.13082 / 0.84677 mm). Scene E1 remains highest for articulated (0.21932) and pinned (0.17776); overall E1, not each scene-type ratio, determines the threshold.
+
+Checkpoint review found a useful rollout trade-off that the global `best_er` alias hides: its 22,500-step MSE checkpoint narrowly beats all new snapshots on the 32-episode selection scope, so it remains the alias even though its E1 is above 1/6. Within the distance phase, step 42,000 has selection E1 0.143641 / ER 6.4898%, and step 47,500 has 0.137208 / 6.5477%. These are not comparable directly with the 200-episode ER table until rescored on the same scope.
+
+**Broader distance-model validation: job 1078497 completed; downloaded artifacts verified.** Keep the distance-phase small-scope E1/ER Pareto candidates (42,000, 47,500, 48,000, 48,500, 49,500), add latest 50,000 because it beat the small-scope best-E1 candidate on the larger sample, and retain the 38,500-step MSE reference. Evaluate on validation episodes 200–4,999 with 100,000 matched windows and all 4,800 full rollouts per model. This remaining validation was used in earlier work and is development data, not a pristine test set. No additional training or submission promotion is planned in this step.
+
+The fixed [distance_validation_plan.json](reports/part2/distance_validation_plan.json) records all seven candidate hashes and binds them to the completed source-run comparisons before broader scoring. It is an experiment plan, not a submission selection. `scripts/validate_distance_candidates.py` checks source/code/data identity, requires all five original validation shards and exactly 5,000 loaded validation episodes in formal mode, then slices out the first 200. It saves local and global window/episode IDs, original-weight copies, scores, diagnostic arrays and examples. Candidates use the same seed 4281, batch 128, window draws and baseline errors; rollouts make 290 predictions from frame 10 through 299. No train/test split is loaded and no optimizer is created. Standalone submission-interface checks remain a later step.
+
+Validation: three new tests passed for the 200–4,999 global mapping, locked formal scope, incomplete-shard rejection and file hashes. The CPU end-to-end smoke evaluated all seven real candidates on validation episodes 200–201 / 32 windows. Independent checks verified copied-weight hashes, global window/episode IDs (including diagnostics), matching baseline/window arrays, and E1/ER recomputation. Files are in `outputs/part2_training/distance_validation_smoke_v1/`; these tiny scores are pipeline checks only.
+
+Prepare/upload (**local PowerShell**, existing environment):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m unittest tests.test_distance_validation -v
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.package_cluster --output outputs/part2_training/cluster_source_distance_val.zip
+scp 'outputs/part2_training/cluster_source_distance_val.zip' soc-cluster:~/cp4281-as4/cluster_source_distance_val.zip
+```
+
+Submit once (**cluster terminal**):
+
+```bash
+cd "$HOME/cp4281-as4/repo"
+"$HOME/cp4281-as4/.venv/bin/python" -B -m zipfile -e "$HOME/cp4281-as4/cluster_source_distance_val.zip" .
+mkdir -p "$HOME/cp4281-as4/logs" "$HOME/cp4281-as4/.tmp"
+bash -n cluster/validate_distance_candidates.sbatch &&
+TASK_JOB_ID=$(sbatch --parsable cluster/validate_distance_candidates.sbatch) &&
+printf 'Submitted broader validation %s\n' "$TASK_JOB_ID"
+```
+
+The task requests one GPU, one CPU, 12 GB host RAM and a 2h30m time limit, with the existing CUDA smoke gate. It reads weights from jobs 1078087 and 1077387. Log: `~/cp4281-as4/logs/distance_val_JOBID.log`; output: `~/cp4281-as4/runs/distance_val_JOBID/`. Progress is printed periodically, followed by a compact score summary for all seven models. Full provenance is in `protocol.json` and `comparison.json`, with a copy of the fixed plan and per-candidate weights/results. Source artifacts and the frozen submission are unchanged; test data are not accessed.
+
+Job **1078497** reports `COMPLETED`, exit `0:0`, elapsed **41m49s** in the supplied Slurm output. Downloaded artifacts passed verification of the fixed plan, source-run comparisons, model/code/launch hashes, source-to-evaluation weight copies and terminal summary. All seven saved E1/ER results were recomputed, including individual episode scores and mean/median rollout curves. Local/global window IDs, all episode IDs 200–4,999, diagnostic mappings and identical candidate baseline arrays match. The original frozen submission still matches its hashes. This audit loads no raw dataset and reruns no inference; recorded raw-shard hashes were checked for consistency rather than independently rehashing the full formal data.
+
+| Candidate step | E1 | ER |
+|---|---:|---:|
+| Distance 42,000 | 0.141151 | 8.176002% |
+| Distance 47,500 | 0.132224 | 8.176677% |
+| Distance 48,000 | 0.131397 | 8.390982% |
+| Distance 48,500 | 0.130333 | 8.486433% |
+| Distance 49,500 | 0.129924 | 10.083557% |
+| Distance 50,000 | 0.129316 | 9.357657% |
+| MSE reference 38,500 | 0.177348 | 8.909321% |
+
+All six distance-trained candidates pass E1 < 1/6 on this broader development scope; the MSE reference does not. Step 47,500 is the provisional interface-check candidate: it has about 20.7% E1 headroom below the threshold and ER only 0.000675 percentage points above the numerically lowest ER (step 42,000), with lower E1. Step 50,000 gives the lowest E1 but higher ER. This is a validation-based recommendation pending artifact/interface checks, not an automatic promotion or hidden-grader guarantee. Retain step 42,000 as a close rollout alternative and step 50,000 as the one-step-error reference; no further training is needed before these checks.
+
+Download originals (**local PowerShell**):
+
+```powershell
+New-Item -ItemType Directory -Force 'outputs/part2_training/cluster_runs' | Out-Null
+scp -r soc-cluster:~/cp4281-as4/runs/distance_val_1078497 'outputs/part2_training/cluster_runs/'
+scp soc-cluster:~/cp4281-as4/logs/distance_val_1078497.log 'outputs/part2_training/cluster_runs/'
+```
+
+Audit details and inspected candidate/rollout plots are in `outputs/part2_training/distance_val_1078497_analysis/`. Reproduce with a fresh output (**local PowerShell**):
+
+```powershell
+& 'D:\conda-envs\cp4281-as1\python.exe' -B -m scripts.audits.check_distance_validation --run-dir outputs/part2_training/cluster_runs/distance_val_1078497 --loss-run outputs/part2_training/cluster_runs/loss_compare_1078087 --reference-run outputs/part2_training/cluster_runs/finetune_lr_1077387 --output outputs/part2_training/distance_val_1078497_analysis_repeat
+```
+
+An exploratory paired episode bootstrap (1,000 resamples, seed 4281, conditional on the saved validation windows) gives a 95% interval of [-0.00955, -0.00832] for E1 at step 47,500 minus step 42,000, and [-0.1624, +0.1776] percentage points for the ER difference. The empirical ER gap is too small to support a reliable ranking from this sample, while step 47,500 has lower E1. Its descriptive E1 interval is [0.12838, 0.13646]. These intervals do not prove equivalence or quantify hidden-test distribution shift. The recommendation remains **step 47,500 for standalone-interface checks**, with step 42,000 retained as a close rollout alternative. This is advisory; no selection manifest or submission files have been replaced.
+
+For step 47,500, mean particle error is 0.03253 mm on resting-labelled windows and 0.62147 mm on moving-labelled windows. Articulated and pinned scenes remain the weakest one-step categories (E1 0.19756 / 0.17503). Rollout still has limitations: median final-frame scene error is 0.91957 m, and the mean fraction of frames with floor penetration above 2 cm is 37.58%. These diagnostics cover the evaluated scope and do not change the metric definition. The next step is a standalone inference bundle and GPU interface/time/memory checks, followed by a frozen new candidate and final reporting/evaluation; no further training is needed at this stage.
 
 ### 2.3 Metrics
 
