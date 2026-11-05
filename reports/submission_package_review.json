@@ -1,11 +1,19 @@
 {
-  "status": "runtime_ready_report_corrections_pending",
-  "pdf_sha256": "287d3c81f9f6d8ac07c2694a1969a823fe286bf8b9fdc4c3e3abb236065b03a7",
-  "pdf_physical_pages": 8,
-  "part1_body_pages": 3,
-  "part2_body_pages": 4,
-  "extra_cover_pages": 1,
-  "report_in_submission": false,
+  "status": "package_complete_with_minor_editorial_notes",
+  "runtime_status": "PASS_exact_frozen_H4_hashes",
+  "reports_present": true,
+  "reports": {
+    "part1_report.pdf": {
+      "pages": 3,
+      "page_limit": 3,
+      "sha256": "20ee9e0961abe13f79dd9aa44ce1db8eefea4eaa8844490ebd658f3f234acf05"
+    },
+    "part2_report.pdf": {
+      "pages": 4,
+      "page_limit": 4,
+      "sha256": "f3dbe258625db1d74d99848e28d3c9b9273c3069b396e3078992e8fa9293b91e"
+    }
+  },
   "runtime_file_hashes": {
     "__init__.py": "0b7ceb4b74918c1153fd222731b793c13cd287826a6d25fc9557c6b245250c54",
     "attachments.py": "4dafc2ca790be4b96f615be765b2c6dda9848720f3ac51db868c6c433aedff22",
@@ -15,8 +23,34 @@
     "predict.py": "08ed45f138ef712e09e50195ada0a7e725355cf7e7750d856578f04f6034d44e",
     "requirements.txt": "53c89c23e48e45edf4fa9c2faf7b7b97f36ca82748d754f09bb45e41ea8c7d7f"
   },
-  "root_runtime_is_frozen_h4": true,
-  "isolated_cpu_check": "outputs/part2_training/final_submission_interface_check/interface.json",
-  "old_bundle_backup": "outputs/part2_submission/mlp_26000_backup/submission",
-  "review": "reports/combined_report_submission_review.md"
+  "files_total": 9,
+  "all_pages_visually_reviewed": true,
+  "required_content_covered": true,
+  "earlier_static_target_error_corrected": true,
+  "earlier_scene_parameter_omissions_supplemented": true,
+  "minor_editorial_notes": [
+    {
+      "location": "Part 1 page 2, Table 4 pinned row",
+      "original": "70% box levers",
+      "suggested": "70% long-box proposals",
+      "reason": "The generic branch can also draw a box; page 3 already states the correct branch probability."
+    },
+    {
+      "location": "Part 1 page 3, Scene Configurations",
+      "original": "Ramp side and attachment direction are uniform",
+      "suggested": "Ramp directions are equally likely; articulated attachment directions are uniform over a full turn.",
+      "reason": "Distinguish the chain interval around downward."
+    },
+    {
+      "location": "Part 1 page 1, Particle Sampling",
+      "original": "h in boundary formulas is implicit",
+      "suggested": "Here h = 0.05 m is the boundary sampling spacing.",
+      "reason": "Define boundary spacing independently of the interior grid."
+    }
+  ],
+  "pdfs_edited_by_agent": false,
+  "previous_actual_root_cpu_check": "outputs/part2_training/final_submission_interface_check/interface.json",
+  "gpu_check_applies_to_identical_runtime_bytes": true,
+  "archive_created": false,
+  "course_upload_conventions": "Not specified in assignment.md; check course upload page."
 }

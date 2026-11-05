@@ -1,0 +1,22 @@
+{
+  "status": "runtime_ready_report_corrections_pending",
+  "pdf_sha256": "287d3c81f9f6d8ac07c2694a1969a823fe286bf8b9fdc4c3e3abb236065b03a7",
+  "pdf_physical_pages": 8,
+  "part1_body_pages": 3,
+  "part2_body_pages": 4,
+  "extra_cover_pages": 1,
+  "report_in_submission": false,
+  "runtime_file_hashes": {
+    "__init__.py": "0b7ceb4b74918c1153fd222731b793c13cd287826a6d25fc9557c6b245250c54",
+    "attachments.py": "4dafc2ca790be4b96f615be765b2c6dda9848720f3ac51db868c6c433aedff22",
+    "contact_features.py": "1d5f63a056715e5c05ba508c85af7e7a8477a6454c1d790b923012e08ab35aaa",
+    "model.pt": "82ed8e02f0f7292de32b99419b04c4acb7bed1ebe8ff9cd08e77b0a087709fad",
+    "model.py": "6bae10176c236a4cda67dd74d3465679cd7c4cd8d71756b6a43394a42bceae63",
+    "predict.py": "08ed45f138ef712e09e50195ada0a7e725355cf7e7750d856578f04f6034d44e",
+    "requirements.txt": "53c89c23e48e45edf4fa9c2faf7b7b97f36ca82748d754f09bb45e41ea8c7d7f"
+  },
+  "root_runtime_is_frozen_h4": true,
+  "isolated_cpu_check": "outputs/part2_training/final_submission_interface_check/interface.json",
+  "old_bundle_backup": "outputs/part2_submission/mlp_26000_backup/submission",
+  "review": "reports/combined_report_submission_review.md"
+}

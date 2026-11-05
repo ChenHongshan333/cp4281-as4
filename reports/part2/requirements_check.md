@@ -8,7 +8,7 @@ Reviewed against assignment.md sections 1.8, 2.1 through 2.4 and Grading. The cu
 |---|---|---|
 | Part 1 report, at most 3 pages | reports/part1/report.md, statistics and histogram figures; user also prepared a separate PDF | Supporting content available; final hand-in version/page count must be checked |
 | Part 1 implementation, composition/rejection percentages, parameter distributions and histograms | Existing Part 1 draft, metadata/statistics and prior review records | Retain prior review; Part 1 is unchanged by this update |
-| Trained model in a submission/ folder with predict.py, weights and requirements.txt | Seven-file H4 bundle now in root submission/; exact frozen and downloaded final-test hashes | Runtime package complete; corrected report PDF still to be added |
+| Trained model in a submission/ folder with predict.py, weights and requirements.txt | Seven-file H4 bundle now in root submission/; exact frozen and downloaded final-test hashes | Complete: seven runtime files plus separate three-page/four-page PDFs in submission/ |
 | Simulator interface | History 4, batch sizes 1 through 256, masks, scenes with traj=None and ten prediction-feedback checks | Passed isolated CPU/GPU checks |
 | Own-generator training and neural inference | Full 90,000-episode training pool, retained training/continuation manifests and weight identity | Checked |
 | No physics engine and no cross-call motion state | Isolated bundle imports, interleaved/reordered calls and input-preservation checks | Passed |
@@ -27,9 +27,9 @@ The assignment permits alternatives to its suggested particle-network pipeline. 
 - The new report and figures use H4 test job 1079455 and GPU interface job 1078973. Original MLP records remain in final_selection.json and final_results.json, with the original report/figures archived. These records are retained for provenance and must not be confused with the new hand-in version.
 - The report treats validation episodes as development data. H4 selection used validation, and no further selection or tuning followed its final test. Earlier MLP results and comparisons are omitted from the report; complete historical records remain in README and archived evidence.
 - E1 is below 1/6 on the own test split. Hidden-grader scores and rollout ranking remain unknown. The report includes floor penetration and accumulated rollout error.
-- The supplied combined PDF has four Part 2 body pages and three Part 1 body pages plus a separate cover/contents page. All eight pages were inspected. Remove the separate cover to avoid unmentioned page-limit exemptions, and correct the Part 1 Table 4 omissions/error before final approval.
-- Finish the Part 1 corrections recorded in the combined-report review. Section 1.8 requests only its report, not Part 1 source code or data.
-- Root submission/ now contains the exact frozen H4 runtime and passed an isolated CPU replay. The old MLP is backed up at outputs/part2_submission/mlp_26000_backup/submission/. Add the report only after correcting the issues in reports/combined_report_submission_review.md.
+- The final separate PDFs have four Part 2 pages and three Part 1 pages, without an extra cover. All seven pages were inspected. Earlier Part 1 corrections were supplemented; three minor wording refinements remain in reports/final_submission_review.md.
+- Refer to the final separate-report review for minor Part 1 wording refinements. Section 1.8 requests only its report, not Part 1 source code or data.
+- Root submission/ now contains the exact frozen H4 runtime and passed an isolated CPU replay. The old MLP is backed up at outputs/part2_submission/mlp_26000_backup/submission/. Both reports are now present; their final recheck is reports/final_submission_review.md.
 - Check administrative upload instructions on the course page. The supplied assignment specifies no particular archive name or deadline. PDF is useful for checking page count; the text does not explicitly require that format.
 - No additional generation or training is required to finish the current submission. Logs, manifests, source archives and diagnostic arrays support verification but are not listed as required hand-in items.
 
