@@ -1,6 +1,6 @@
 <h1 align="center">2D Rigid-Body Physics with an Interaction Network</h1>
 
-<p align="center"><b>CP4281 (AI for Graphics, AY2026/27 Semester 1) Assignment 4</b>/p>
+<p align="center"><b>CP4281 (AI for Graphics, AY2026/27 Semester 1) Assignment 4</b></p>
 
 <p align="center">
   <a href="reports/part1_and_part2_combined_report.pdf"><img alt="Report (PDF)" src="https://img.shields.io/badge/Report-PDF-B31B1B?style=for-the-badge&logo=adobeacrobatreader&logoColor=white"></a>
