@@ -1,14 +1,12 @@
-<h1 align="center">Neural Rigid-Body Simulator</h1>
+<h1 align="center">Learning 2D Rigid-Body Physics with an Interaction Network</h1>
 
-<p align="center">
-  <img src="docs/banner.svg" alt="NUS CP4281 Assignment 4: Neural Rigid-Body Simulator" width="100%">
-</p>
+<p align="center"><b>NUS CP4281 · Assignment 4</b> · AY2026/27 Semester 1</p>
 
 <p align="center">
   <a href="reports/part1_and_part2_combined_report.pdf"><img alt="Report (PDF)" src="https://img.shields.io/badge/Report-PDF-B31B1B?style=for-the-badge&logo=adobeacrobatreader&logoColor=white"></a>
   <a href="reports/part1/report.md"><img alt="Part 1 report (Markdown)" src="https://img.shields.io/badge/Part_1-Markdown-24292F?style=for-the-badge&logo=markdown&logoColor=white"></a>
   <a href="reports/part2/report.md"><img alt="Part 2 report (Markdown)" src="https://img.shields.io/badge/Part_2-Markdown-24292F?style=for-the-badge&logo=markdown&logoColor=white"></a>
-  <a href="#demo"><img alt="Demo" src="https://img.shields.io/badge/Demo-Rollouts-C2410C?style=for-the-badge"></a>
+  <a href="docs/demo/rollout.gif"><img alt="Demo" src="https://img.shields.io/badge/Demo-Rollouts-C2410C?style=for-the-badge"></a>
 </p>
 
 <p align="center">
@@ -17,10 +15,6 @@
   <img alt="Box2D v3.1" src="https://img.shields.io/badge/Box2D-v3.1-555555?style=flat-square">
   <img alt="Slurm" src="https://img.shields.io/badge/Slurm-cluster-76B900?style=flat-square&logo=nvidia&logoColor=white">
 </p>
-
-This project replaces a 2D rigid-body physics engine with a neural network. **Part 1** builds a Box2D data generator that represents rigid bodies as particles and produces a quality-checked dataset of 100,000 episodes. **Part 2** trains an interaction network that predicts every body's next pose from four past poses and the scene, then rolls whole episodes out on its own.
-
-## Demo
 
 <p align="center">
   <img src="docs/demo/rollout.gif" alt="Learned simulator rollouts (solid) overlaid on Box2D ground truth (dashed) for seven scene types" width="100%">
@@ -31,6 +25,21 @@ This project replaces a 2D rigid-body physics engine with a neural network. **Pa
 <summary><b>Part 1 dataset preview:</b> the seven scene types from the generator</summary>
 <p align="center"><img src="docs/demo/dataset_seven_scenes.gif" alt="Seven generated scene types" width="90%"></p>
 </details>
+
+This project replaces a 2D rigid-body physics engine with a neural network. **Part 1** builds a Box2D data generator that represents rigid bodies as particles and produces a quality-checked dataset of 100,000 episodes. **Part 2** trains an interaction network that predicts every body's next pose from four past poses and the scene, then rolls whole episodes out on its own.
+
+## Contents
+
+- [Highlights](#highlights)
+- [Report](#report)
+- [Repository layout](#repository-layout)
+- [Reproduction guide](#reproduction-guide)
+  - [Overview](docs/REPRODUCE.md#overview)
+  - [The idea: rigid bodies as particles](docs/REPRODUCE.md#the-idea-rigid-bodies-as-particles)
+  - [Conventions](docs/REPRODUCE.md#conventions)
+  - [Part 1 · Data generation (40 points)](docs/REPRODUCE.md#part-1--data-generation-40-points)
+  - [Part 2 · Learned simulator (60 points)](docs/REPRODUCE.md#part-2--learned-simulator-60-points)
+  - [Grading](docs/REPRODUCE.md#grading)
 
 ## Highlights
 
@@ -59,7 +68,7 @@ The combined [report (PDF)](reports/part1_and_part2_combined_report.pdf) contain
 | `tests/` | Unit and integration tests. |
 | `cluster/` | Slurm batch scripts. |
 | `reports/` | Part 1 and Part 2 reports, figures, frozen selections and verified final scores. |
-| `docs/` | README banner, demo media and the [full project log](docs/REPRODUCE.md). |
+| `docs/` | Demo media and the [full project log](docs/REPRODUCE.md). |
 
 The demo GIF is produced by `python -m scripts.reporting.render_rollout_demo`. That script needs the packaged `submission/` bundle with the model weights, which is not tracked by Git.
 

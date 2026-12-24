@@ -2,6 +2,29 @@
 
 [← Back to the project page](../README.md)
 
+## Contents
+
+- [Overview](#overview)
+- [The idea: rigid bodies as particles](#the-idea-rigid-bodies-as-particles)
+- [Conventions](#conventions)
+- [Part 1 · Data generation (40 points)](#part-1--data-generation-40-points)
+  - [What you will produce](#what-you-will-produce)
+  - [1.1 The physical system](#11-the-physical-system)
+  - [1.2 Recommended settings](#12-recommended-settings)
+  - [1.3 Scene types](#13-scene-types)
+  - [1.4 Particles](#14-particles)
+  - [1.5 Simulation settings](#15-simulation-settings)
+  - [1.6 Quality checks](#16-quality-checks)
+  - [1.7 Loading the data in PyTorch](#17-loading-the-data-in-pytorch)
+  - [1.8 What to submit](#18-what-to-submit)
+- [Part 2 · Learned simulator (60 points)](#part-2--learned-simulator-60-points)
+  - [2.1 Interface](#21-interface)
+  - [2.2 Rules](#22-rules)
+  - [2.3 Metrics](#23-metrics)
+  - [2.4 What to submit](#24-what-to-submit)
+- [Grading](#grading)
+
+
 ## Overview
 
 Project log following the structure of [assignment.md](../assignment.md). As work progresses, record verified reproduction commands, artifact paths, and results needed for the reports in the relevant sections.
